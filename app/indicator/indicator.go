@@ -273,9 +273,16 @@ func (r *roc) value() (float64, bool) {
 	return (r.buf[len(r.buf)-1] - r.buf[0]) / r.buf[0] * 100, true
 }
 
+// macd follows the TA-Lib convention: both EMAs become valid on the same
+// candle, the fast one seeded with the SMA of the last fast_period values of
+// the slow seed window.
 type macd struct {
-	src                source
-	fast, slow, signal *ema
+	src          source
+	fastN, slowN int
+	seed         []float64
+	fast, slow   float64
+	ready        bool
+	signal       *ema
 }
 
 func newMACD(p params) (Indicator, error) {
@@ -298,23 +305,36 @@ func newMACD(p params) (Indicator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &macd{src: src, fast: newEMA(fast), slow: newEMA(slow), signal: newEMA(sig)}, nil
+	return &macd{src: src, fastN: fast, slowN: slow, signal: newEMA(sig)}, nil
 }
 
 func (m *macd) Add(c Candle) {
 	v := m.src(c)
-	m.fast.add(v)
-	m.slow.add(v)
-	if line, ok := m.line(); ok {
-		m.signal.add(line)
+	if !m.ready {
+		m.seed = append(m.seed, v)
+		if len(m.seed) < m.slowN {
+			return
+		}
+		m.slow = mean(m.seed)
+		m.fast = mean(m.seed[m.slowN-m.fastN:])
+		m.seed, m.ready = nil, true
+	} else {
+		kf, ks := 2/float64(m.fastN+1), 2/float64(m.slowN+1)
+		m.fast = v*kf + m.fast*(1-kf)
+		m.slow = v*ks + m.slow*(1-ks)
 	}
+	m.signal.add(m.fast - m.slow)
 }
 
-func (m *macd) line() (float64, bool) {
-	f, okF := m.fast.value()
-	s, okS := m.slow.value()
-	return f - s, okF && okS
+func mean(vals []float64) float64 {
+	var s float64
+	for _, v := range vals {
+		s += v
+	}
+	return s / float64(len(vals))
 }
+
+func (m *macd) line() (float64, bool) { return m.fast - m.slow, m.ready }
 
 func (m *macd) Value(output string) (float64, bool) {
 	line, ok := m.line()

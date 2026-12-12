@@ -144,7 +144,9 @@ func (f *Feed) session(ctx context.Context, sink Sink) error {
 				continue
 			}
 			sec, frac := math.Modf(ev.Timestamp)
-			sink(ev.Symbol, ev.Price, time.Unix(int64(sec), int64(frac*1e9)).UTC())
+			at := time.Unix(int64(sec), int64(frac*1e9)).UTC()
+			f.log.Debug("tick", "symbol", ev.Symbol, "price", ev.Price, "lag_ms", time.Since(at).Milliseconds(), "raw", string(data))
+			sink(ev.Symbol, ev.Price, at)
 		case "subscribe-status":
 			f.log.Info("subscribe status", "status", ev.Status, "fails", string(ev.Fails))
 		}

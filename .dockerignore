@@ -1,0 +1,11 @@
+.env
+*.env
+.git
+bin/
+data/
+evals/
+ai-transcripts/
+hackathon_info.md
+*.db
+*.db-*
+web/
