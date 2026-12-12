@@ -49,7 +49,7 @@ You need Railway access only to restart the engine with `kill -9` at the demo, r
 1. **Open the UI.** The header says "Engine live". Set Trader ID to something fresh, for example `demo-1`.
 2. **Arm a live rule.** Click the template "Price crosses above a level" (BTC/USD), set Compare to "is above" and the number to 1, and press "Arm this alert". Within seconds an alert lands in the Alerts column with the price and the tick time. Point out it fired once and will not fire again while the condition stays true.
 3. **Indicator on the stream.** Click "RSI oversold, 5min" and arm it. The engine builds 5-minute candles from ticks itself, warms RSI up from 500 historical candles, and updates it on every closed candle. `go run . check-indicators` shows the engine's values match the API's on the same candles (worst difference 0.0004%).
-4. **Daily rule and backtest.** Click "Closes above 20-day average" (AAPL, MSFT), arm it, then press "Backtest 30 days" on it. It lists the days in the last 30 trading days it would have fired.
+4. **Backtests.** Click "Closes above 20-day average" (AAPL, MSFT), arm it, and press "Run backtest" on its card: it lists the days in the last 30 trading days it would have fired. Then on the RSI rule from step 3, keep "5min bars, last 500" and press "Run backtest": the engine replays recent 5-minute bars through the same indicator and rule code it runs live, and lists when it would have fired.
 5. **Restart with kill -9.** Run the demo command from setup step 6. The UI dot turns red for a moment and back to green. Then show:
    - the rules are all still listed,
    - the alerts did not repeat (the always-true BTC rule still has exactly one alert),
