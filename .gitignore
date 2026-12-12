@@ -9,3 +9,5 @@ hackathon_info.md
 evals/
 data/
 tickwatch.exe
+web/.vercel/
+.vercel/
