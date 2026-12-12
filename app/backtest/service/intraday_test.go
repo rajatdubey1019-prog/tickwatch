@@ -40,7 +40,7 @@ func rule(t *testing.T, cond string) *rules.Rule {
 
 func TestPriceCrossingFiresOnTheRightBars(t *testing.T) {
 	s := NewIntraday(fakeCandles{"5min": {99, 99, 101, 102, 98, 103}})
-	got, err := s.Run(context.Background(), rule(t, `{"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}}`), "5min", 5)
+	got, _, err := s.Run(context.Background(), rule(t, `{"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}}`), "5min", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +55,20 @@ func TestPriceCrossingFiresOnTheRightBars(t *testing.T) {
 	}
 }
 
+func TestSummaryExplainsAnAlwaysTrueRule(t *testing.T) {
+	// True before and throughout the window: it never turns true inside it.
+	s := NewIntraday(fakeCandles{"5min": {5, 6, 7, 6, 8}})
+	got, sums, err := s.Run(context.Background(), rule(t, `{"left": {"price": {}}, "op": "gt", "right": {"value": 1}}`), "5min", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Summary{Symbol: "BTC/USD", Bars: 4, TrueBars: 4, TrueBeforeWindow: true,
+		From: "2026-12-11T15:05:00.000Z", To: "2026-12-11T15:20:00.000Z", PriceMin: 6, PriceMax: 8}
+	if len(got) != 0 || len(sums) != 1 || sums[0] != want {
+		t.Fatalf("alerts %+v summaries %+v, want none and %+v", got, sums, want)
+	}
+}
+
 func TestCoarserIndicatorUsesItsOwnBars(t *testing.T) {
 	// 15min SMA(2) is 100 after the second 15min bar closes (15:30); price
 	// crosses above it on the 5min bar starting 15:30.
@@ -62,7 +76,7 @@ func TestCoarserIndicatorUsesItsOwnBars(t *testing.T) {
 		"5min":  {100, 100, 100, 100, 100, 100, 99, 101, 101},
 		"15min": {100, 100, 100},
 	})
-	got, err := s.Run(context.Background(), rule(t, `{"left": {"price": {}}, "op": "crosses_above", "right": {"indicator": {"name": "sma", "interval": "15min", "time_period": 2}}}`), "5min", 8)
+	got, _, err := s.Run(context.Background(), rule(t, `{"left": {"price": {}}, "op": "crosses_above", "right": {"indicator": {"name": "sma", "interval": "15min", "time_period": 2}}}`), "5min", 8)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +93,7 @@ func TestRejectsWhatItCannotReplay(t *testing.T) {
 		"unknown interval":          {`{"left": {"price": {}}, "op": "gt", "right": {"value": 1}}`, "2min"},
 	}
 	for name, c := range cases {
-		_, err := s.Run(context.Background(), rule(t, c.cond), c.interval, 10)
+		_, _, err := s.Run(context.Background(), rule(t, c.cond), c.interval, 10)
 		if status, _ := apierr.Status(err); status != 400 {
 			t.Errorf("%s: err = %v, want a 400", name, err)
 		}

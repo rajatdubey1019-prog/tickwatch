@@ -51,53 +51,55 @@ type Alert struct {
 }
 
 // Run replays the last bars bars of interval for every symbol of the rule.
-func (s *Intraday) Run(ctx context.Context, rule *rules.Rule, interval string, bars int) ([]Alert, error) {
+func (s *Intraday) Run(ctx context.Context, rule *rules.Rule, interval string, bars int) ([]Alert, []Summary, error) {
 	step, ok := indicator.Duration(interval)
 	if !ok {
-		return nil, apierr.BadRequest("interval: unsupported %q; use 1day for daily backtests or one of %s", interval, strings.Join(indicator.Intervals(), ", "))
+		return nil, nil, apierr.BadRequest("interval: unsupported %q; use 1day for daily backtests or one of %s", interval, strings.Join(indicator.Intervals(), ", "))
 	}
 	if bars < 1 || bars > MaxBars {
-		return nil, apierr.BadRequest("bars: must be from 1 to %d, got %d", MaxBars, bars)
+		return nil, nil, apierr.BadRequest("bars: must be from 1 to %d, got %d", MaxBars, bars)
 	}
 	if rule.Kind != condition.KindStream {
-		return nil, apierr.BadRequest("this rule uses daily data (1day indicators or fields); backtest it with interval=1day")
+		return nil, nil, apierr.BadRequest("this rule uses daily data (1day indicators or fields); backtest it with interval=1day")
 	}
 	for _, spec := range rule.Compiled.Indicators {
 		if d, _ := indicator.Duration(spec.Interval); d < step {
-			return nil, apierr.BadRequest("interval: the rule uses %s, so replay bars must be %s or shorter, got %s", spec.Key, spec.Interval, interval)
+			return nil, nil, apierr.BadRequest("interval: the rule uses %s, so replay bars must be %s or shorter, got %s", spec.Key, spec.Interval, interval)
 		}
 	}
 	for _, sym := range rule.Symbols {
 		if strings.HasPrefix(sym, evalSym) {
-			return nil, apierr.BadRequest("symbol %s: EVAL symbols have no history to backtest", sym)
+			return nil, nil, apierr.BadRequest("symbol %s: EVAL symbols have no history to backtest", sym)
 		}
 	}
 
 	results := make([][]Alert, len(rule.Symbols))
+	summaries := make([]Summary, len(rule.Symbols))
 	errs := make([]error, len(rule.Symbols))
 	var wg sync.WaitGroup
 	for i, sym := range rule.Symbols {
 		wg.Add(1)
 		go func(i int, sym string) {
 			defer wg.Done()
-			results[i], errs[i] = s.runSymbol(ctx, rule, sym, interval, step, bars)
+			results[i], summaries[i], errs[i] = s.runSymbol(ctx, rule, sym, interval, step, bars)
 		}(i, sym)
 	}
 	wg.Wait()
 	out := []Alert{}
 	for i, list := range results {
 		if errs[i] != nil {
-			return nil, upstream(rule.Symbols[i], errs[i])
+			return nil, nil, upstream(rule.Symbols[i], errs[i])
 		}
 		out = append(out, list...)
 	}
-	return out, nil
+	return out, summaries, nil
 }
 
-func (s *Intraday) runSymbol(ctx context.Context, rule *rules.Rule, symbol, interval string, step time.Duration, bars int) ([]Alert, error) {
+func (s *Intraday) runSymbol(ctx context.Context, rule *rules.Rule, symbol, interval string, step time.Duration, bars int) ([]Alert, Summary, error) {
+	sum := Summary{Symbol: symbol}
 	base, err := s.md.Candles(ctx, symbol, interval, min(bars+1+warmup, apiMax))
 	if err != nil || len(base) == 0 {
-		return nil, err
+		return nil, sum, err
 	}
 	span := base[len(base)-1].Start.Add(step).Sub(base[0].Start)
 
@@ -114,19 +116,19 @@ func (s *Intraday) runSymbol(ctx context.Context, rule *rules.Rule, symbol, inte
 		if !ok {
 			ser, err := indicator.NewSeries(spec.Interval)
 			if err != nil {
-				return nil, err
+				return nil, sum, err
 			}
 			dur, _ := indicator.Duration(spec.Interval)
 			f = &feed{series: ser, dur: dur}
 			if spec.Interval == interval {
 				f.bars = base
 			} else if f.bars, err = s.md.Candles(ctx, symbol, spec.Interval, min(int(span/dur)+warmup, apiMax)); err != nil {
-				return nil, err
+				return nil, sum, err
 			}
 			feeds[spec.Interval] = f
 		}
 		if err := f.series.Track(spec.Key, spec.Name, spec.Params, spec.Output); err != nil {
-			return nil, apierr.BadRequest("%s: %v", spec.Key, err)
+			return nil, sum, apierr.BadRequest("%s: %v", spec.Key, err)
 		}
 	}
 
@@ -151,11 +153,17 @@ func (s *Intraday) runSymbol(ctx context.Context, rule *rules.Rule, symbol, inte
 		}
 		env.price = b.Close
 		fired, values := rule.Compiled.Evaluate(env, &st)
-		if fired && i >= start {
-			out = append(out, Alert{Symbol: symbol, TriggeredAt: ids.FormatTime(b.Start), Values: values})
+		if i < start {
+			sum.TrueBeforeWindow = st.Active
+			continue
+		}
+		at := ids.FormatTime(b.Start)
+		sum.Add(at, b.Close, st.Active)
+		if fired {
+			out = append(out, Alert{Symbol: symbol, TriggeredAt: at, Values: values})
 		}
 	}
-	return out, nil
+	return out, sum, nil
 }
 
 func upstream(symbol string, err error) error {

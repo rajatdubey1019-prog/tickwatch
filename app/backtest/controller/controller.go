@@ -18,7 +18,7 @@ import (
 
 // Daily runs backtests on daily candles.
 type Daily interface {
-	Backtest(ctx context.Context, userID, ruleID string, days int) ([]dailysvc.Alert, error)
+	Backtest(ctx context.Context, userID, ruleID string, days int) ([]dailysvc.Alert, []service.Summary, error)
 }
 
 // RuleGetter finds a user's rule.
@@ -52,12 +52,12 @@ func (ctl *Controller) backtest(c *gin.Context) {
 			httpserver.Fail(c, err)
 			return
 		}
-		list, err := ctl.daily.Backtest(ctx, user, ruleID, days)
+		list, summaries, err := ctl.daily.Backtest(ctx, user, ruleID, days)
 		if err != nil {
 			httpserver.Fail(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"alerts": list})
+		c.JSON(http.StatusOK, gin.H{"alerts": list, "symbols": summaries})
 		return
 	}
 	bars, err := intQuery(c, "bars", service.DefaultBars, service.MaxBars)
@@ -70,12 +70,12 @@ func (ctl *Controller) backtest(c *gin.Context) {
 		httpserver.Fail(c, err)
 		return
 	}
-	list, err := ctl.intraday.Run(ctx, rule, interval, bars)
+	list, summaries, err := ctl.intraday.Run(ctx, rule, interval, bars)
 	if err != nil {
 		httpserver.Fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": list, "interval": interval, "bars": bars})
+	c.JSON(http.StatusOK, gin.H{"alerts": list, "symbols": summaries, "interval": interval, "bars": bars})
 }
 
 func intQuery(c *gin.Context, name string, def, maxVal int) (int, error) {
