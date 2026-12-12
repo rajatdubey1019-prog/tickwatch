@@ -16,7 +16,7 @@ func Execute() {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
-	root.AddCommand(newServeCmd())
+	root.AddCommand(newServeCmd(), newCheckCmd())
 	if err := root.ExecuteContext(context.Background()); err != nil {
 		os.Exit(1)
 	}
