@@ -16,3 +16,5 @@ web/.vercel/
 CLAUDE.md
 .claude/
 anti-slop/
+purushottams_video/
+*.mp4

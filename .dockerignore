@@ -9,3 +9,5 @@ hackathon_info.md
 *.db
 *.db-*
 web/
+purushottams_video/
+*.mp4
