@@ -64,6 +64,11 @@ func New(key string, creditsPerMinute int, log *slog.Logger) *Client {
 
 // Get calls endpoint with q. Answers, including API errors, are cached for ttl.
 func (c *Client) Get(ctx context.Context, endpoint string, q url.Values, ttl time.Duration) ([]byte, error) {
+	return c.GetFor(ctx, endpoint, q, func([]byte) time.Duration { return ttl })
+}
+
+// GetFor is Get with a cache lifetime that depends on the answer.
+func (c *Client) GetFor(ctx context.Context, endpoint string, q url.Values, ttlOf func(body []byte) time.Duration) ([]byte, error) {
 	key := endpoint + "?" + q.Encode()
 	c.mu.Lock()
 	if e, ok := c.cache[key]; ok && time.Now().Before(e.expires) {
@@ -88,6 +93,10 @@ func (c *Client) Get(ctx context.Context, endpoint string, q url.Values, ttl tim
 	c.mu.Lock()
 	delete(c.inflight, key)
 	var apiErr *APIError
+	ttl := ttlOf(cl.body)
+	if cl.err != nil {
+		ttl = min(ttl, 10*time.Minute)
+	}
 	if ttl > 0 && (cl.err == nil || errors.As(cl.err, &apiErr) && apiErr.Code != http.StatusTooManyRequests) {
 		c.cache[key] = cacheEntry{body: cl.body, err: cl.err, expires: time.Now().Add(ttl)}
 	}

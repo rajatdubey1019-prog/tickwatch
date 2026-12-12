@@ -35,7 +35,7 @@ Deployment: the `Dockerfile` runs `go vet` and `go test -race` in the build stag
 | 4. Indicators on the stream | Done | Candles built from ticks, `sma`, `ema`, `rsi`, `macd`, `bbands`, `roc` computed incrementally, warmed up with 500 candles from `/time_series`. `check-indicators` shows a worst difference of 0.0004% against the API on the same candles. |
 | 5. Stream at scale | Done | A tick only touches its own symbol's rules; per-symbol state is bounded; engine latency from receiving a tick to the saved alert is milliseconds (see Latency). |
 | 6. Fundamentals | Done | `field` reads any endpoint and path, including array indexes; missing paths are false. |
-| 7. Thousands of instruments | Partly | One shared credit limiter, cached daily data and fundamentals, `429` waits for the next minute. No cross-symbol batching yet. |
+| 7. Thousands of instruments | Done, not load-tested at that size | One shared credit limiter, `429` waits for the next minute, identical calls shared. Daily answers stay cached until the next daily close (midnight UTC for crypto and forex, 16:00 New York for stocks), so a symbol costs about one call per day plus a short refresh window after the close. Fundamentals refresh every 6 h. |
 | 8. News and earnings | Partly | Earnings work through `field` (`earnings.earnings.0.surprise_prc`). No news rules. |
 | 9. UI | Done | Rule builder with templates and live validation errors, active rules with one-click backtest, live alert feed with browser notifications. |
 
@@ -90,8 +90,8 @@ All REST calls go through one limiter (600 per wall-clock minute, the key allows
 
 | Call | Credits | Cache |
 | --- | --- | --- |
-| Daily candles (`time_series 1day`) | 1 per symbol | 5 min |
-| Daily indicator (`/rsi`, `/sma`, any) | 1 per symbol and parameter set | 5 min |
+| Daily candles (`time_series 1day`) | 1 per symbol | until the next daily close; every 5 min in the 3 h after a close |
+| Daily indicator (`/rsi`, `/sma`, any) | 1 per symbol and parameter set | same as daily candles |
 | Fundamentals (`/earnings`, `/statistics`, ...) | 1 per symbol and endpoint | 6 h (fresher than one day) |
 | Stream warm-up (`time_series` 500 candles) | 1 per symbol and interval, once | not cached |
 | Live prices | WebSocket, no REST credits | |

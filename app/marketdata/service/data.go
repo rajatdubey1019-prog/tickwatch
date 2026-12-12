@@ -18,12 +18,50 @@ import (
 	"github.com/rajatdubey1019-prog/tickwatch/app/indicator"
 )
 
-// Freshness of cached answers. Daily candles change once a day and
-// fundamentals must be no older than one day.
+// Fundamentals must be no older than one day.
+const fundamentalsTTL = 6 * time.Hour
+
+// Daily answers change once a day: they stay cached until the next daily
+// close, except in the hours right after a close, when they are refreshed
+// often in case the new candle is published late.
 const (
-	dailyTTL        = 5 * time.Minute
-	fundamentalsTTL = 6 * time.Hour
+	afterCloseWindow  = 3 * time.Hour
+	afterCloseRefresh = 5 * time.Minute
 )
+
+// dailyTTL is how long a daily answer stays fresh, from its exchange time zone.
+func dailyTTL(body []byte) time.Duration {
+	var resp struct {
+		Meta struct {
+			ExchangeTimezone string `json:"exchange_timezone"`
+		} `json:"meta"`
+	}
+	_ = json.Unmarshal(body, &resp)
+	return ttlUntilClose(resp.Meta.ExchangeTimezone, time.Now())
+}
+
+func ttlUntilClose(tz string, now time.Time) time.Duration {
+	last := lastClose(tz, now)
+	if now.Sub(last) < afterCloseWindow {
+		return afterCloseRefresh
+	}
+	return max(last.Add(24*time.Hour).Sub(now), afterCloseRefresh)
+}
+
+// lastClose is the most recent daily close: midnight UTC for crypto and
+// forex, 16:00 exchange time for stocks.
+func lastClose(tz string, now time.Time) time.Time {
+	loc, err := time.LoadLocation(tz)
+	if tz == "" || tz == "UTC" || err != nil {
+		return now.UTC().Truncate(24 * time.Hour)
+	}
+	local := now.In(loc)
+	c := time.Date(local.Year(), local.Month(), local.Day(), 16, 0, 0, 0, loc)
+	if local.Before(c) {
+		c = c.AddDate(0, 0, -1)
+	}
+	return c
+}
 
 // DayCandle is one closed daily candle.
 type DayCandle struct {
@@ -35,7 +73,7 @@ type DayCandle struct {
 // candle is dropped while it is still open.
 func (c *Client) DailyCandles(ctx context.Context, symbol string, n int) ([]DayCandle, error) {
 	q := url.Values{"symbol": {symbol}, "interval": {"1day"}, "outputsize": {strconv.Itoa(n + 2)}}
-	body, err := c.Get(ctx, "time_series", q, dailyTTL)
+	body, err := c.GetFor(ctx, "time_series", q, dailyTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +133,7 @@ func (c *Client) IndicatorSeries(ctx context.Context, symbol string, spec condit
 	for k, v := range spec.Params {
 		q.Set(k, v)
 	}
-	body, err := c.Get(ctx, spec.Name, q, dailyTTL)
+	body, err := c.GetFor(ctx, spec.Name, q, dailyTTL)
 	if err != nil {
 		return nil, err
 	}
