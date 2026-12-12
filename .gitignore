@@ -1,0 +1,11 @@
+.env
+*.env
+.gh/
+ai-transcripts/
+*.db
+*.db-*
+/bin/
+hackathon_info.md
+evals/
+data/
+tickwatch.exe

@@ -1,0 +1,105 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "tickwatch alert engine",
+    "version": "1.0.0",
+    "description": "Users create rules on market data; the engine checks stream rules on every live tick and daily rules on daily candles, and stores each firing as one alert. Errors are always {\"error\": \"<what to fix>\"}. Times are RFC 3339 UTC."
+  },
+  "paths": {
+    "/users/{user_id}/rules": {
+      "parameters": [{"$ref": "#/components/parameters/user_id"}],
+      "post": {
+        "summary": "Create a rule",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleInput"},
+          "example": {"name": "EUR/USD above 1.085 with low RSI", "symbols": ["EUR/USD"], "condition": {"all": [
+            {"left": {"price": {}}, "op": "crosses_above", "right": {"value": 1.085}},
+            {"left": {"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}, "op": "lt", "right": {"value": 40}}]}}}}},
+        "responses": {
+          "201": {"description": "Created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rule"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"}
+        }
+      },
+      "get": {
+        "summary": "List a user's rules",
+        "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"rules": {"type": "array", "items": {"$ref": "#/components/schemas/Rule"}}}}}}}}
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}": {
+      "parameters": [{"$ref": "#/components/parameters/user_id"}, {"$ref": "#/components/parameters/rule_id"}],
+      "get": {"summary": "Get one rule", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rule"}}}}, "404": {"$ref": "#/components/responses/NotFound"}}},
+      "delete": {"summary": "Delete a rule", "responses": {"200": {"description": "Deleted", "content": {"application/json": {"schema": {"type": "object", "properties": {"deleted": {"type": "string"}}}}}}, "404": {"$ref": "#/components/responses/NotFound"}}}
+    },
+    "/users/{user_id}/rules/{rule_id}/backtest": {
+      "parameters": [{"$ref": "#/components/parameters/user_id"}, {"$ref": "#/components/parameters/rule_id"},
+        {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30}, "description": "Last N trading days (closed daily candles)"}],
+      "get": {
+        "summary": "What the rule would have fired over the last N trading days, on daily candles",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"alerts": {"type": "array", "items": {"type": "object", "properties": {
+            "symbol": {"type": "string"}, "triggered_at": {"type": "string", "format": "date", "example": "2026-11-11"}, "values": {"type": "object", "additionalProperties": {"type": "number"}}}}}}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"}, "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/users/{user_id}/alerts": {
+      "parameters": [{"$ref": "#/components/parameters/user_id"},
+        {"name": "since", "in": "query", "schema": {"type": "string", "format": "date-time"}, "description": "Only alerts with detected_at at or after this time. RFC 3339 or unix seconds."}],
+      "get": {
+        "summary": "A user's alerts, oldest first",
+        "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"alerts": {"type": "array", "items": {"$ref": "#/components/schemas/Alert"}}}}}}}, "400": {"$ref": "#/components/responses/BadRequest"}}
+      }
+    },
+    "/eval/ticks": {
+      "post": {
+        "summary": "Feed ticks into the engine through the same path as the live stream",
+        "description": "All or nothing. Ticks of one symbol must be in timestamp order. Symbols starting with EVAL: only get ticks from here. Responds after every tick is checked and its alerts are saved.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["ticks"], "properties": {"ticks": {"type": "array", "items": {"type": "object", "required": ["symbol", "price", "timestamp"], "properties": {
+          "symbol": {"type": "string", "example": "EVAL:A"}, "price": {"type": "number", "example": 1.0852}, "timestamp": {"type": "string", "format": "date-time", "example": "2026-12-12T15:00:00.480Z"}}}}}}}}},
+        "responses": {"200": {"description": "Applied", "content": {"application/json": {"schema": {"type": "object", "properties": {"accepted": {"type": "integer"}}}}}}, "400": {"$ref": "#/components/responses/BadRequest"}}
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "user_id": {"name": "user_id", "in": "path", "required": true, "schema": {"type": "string"}},
+      "rule_id": {"name": "rule_id", "in": "path", "required": true, "schema": {"type": "string"}}
+    },
+    "responses": {
+      "BadRequest": {"description": "The request is invalid; error says exactly what to fix", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "NotFound": {"description": "No such rule for this user", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "schemas": {
+      "Error": {"type": "object", "properties": {"error": {"type": "string", "example": "condition.all[1].left.indicator.interval: unsupported interval \"13min\"; use one of 1min, 5min, 15min, 30min, 1h, 1day"}}},
+      "RuleInput": {"type": "object", "required": ["symbols", "condition"], "properties": {
+        "name": {"type": "string"},
+        "symbols": {"type": "array", "minItems": 1, "items": {"type": "string"}, "example": ["EUR/USD", "BTC/USD"]},
+        "condition": {"$ref": "#/components/schemas/Condition"}}},
+      "Rule": {"allOf": [{"$ref": "#/components/schemas/RuleInput"}, {"type": "object", "properties": {
+        "rule_id": {"type": "string"},
+        "kind": {"type": "string", "enum": ["stream", "daily"], "description": "stream: checked on every live tick. daily: uses 1day indicators or fields, checked on daily candles."},
+        "created_at": {"type": "string", "format": "date-time"}}}]},
+      "Condition": {"description": "A group or a comparison, nested to any depth. A rule fires when its condition becomes true, and again only after it has been false.", "oneOf": [
+        {"type": "object", "required": ["all"], "additionalProperties": false, "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}},
+        {"type": "object", "required": ["any"], "additionalProperties": false, "properties": {"any": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}},
+        {"type": "object", "required": ["left", "op", "right"], "additionalProperties": false, "properties": {
+          "left": {"$ref": "#/components/schemas/Operand"},
+          "op": {"type": "string", "enum": ["gt", "gte", "lt", "lte", "crosses_above", "crosses_below"], "description": "crosses_above: previous left <= right and now left > right. crosses_below is the reverse. The first value is never a crossing."},
+          "right": {"$ref": "#/components/schemas/Operand"}}}]},
+      "Operand": {"description": "Exactly one key.", "oneOf": [
+        {"type": "object", "required": ["value"], "properties": {"value": {"type": "number"}}},
+        {"type": "object", "required": ["price"], "properties": {"price": {"type": "object", "description": "Stream: latest tick. Daily rules: close of the daily candle."}}},
+        {"type": "object", "required": ["indicator"], "properties": {"indicator": {"type": "object", "required": ["name", "interval"], "additionalProperties": true, "properties": {
+          "name": {"type": "string", "description": "Stream intervals: sma, ema, rsi, macd, bbands, roc (computed from ticks). Interval 1day: any Twelve Data indicator.", "example": "rsi"},
+          "interval": {"type": "string", "enum": ["1min", "5min", "15min", "30min", "1h", "1day"]},
+          "time_period": {"type": "integer", "minimum": 1},
+          "output": {"type": "string", "description": "For multi-output indicators: macd, macd_signal, macd_hist; upper_band, middle_band, lower_band. Default is the first."}},
+          "description": "Other keys are passed to the indicator as parameters, e.g. fast_period, sd, series_type."}}},
+        {"type": "object", "required": ["field"], "properties": {"field": {"type": "string", "description": "<endpoint>.<path in its response>; numbers index arrays, 0 is the latest. Missing path: comparison is false.", "example": "earnings.earnings.0.surprise_prc"}}}]},
+      "Alert": {"type": "object", "properties": {
+        "alert_id": {"type": "string"}, "rule_id": {"type": "string"}, "symbol": {"type": "string"},
+        "triggered_at": {"type": "string", "format": "date-time", "description": "Time of the tick or candle that fired the rule"},
+        "detected_at": {"type": "string", "format": "date-time", "description": "When the engine saved the alert"},
+        "values": {"type": "object", "additionalProperties": {"type": "number"}, "description": "Operand values at the moment of firing"}}}
+    }
+  }
+}
