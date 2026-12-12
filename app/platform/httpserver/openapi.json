@@ -51,6 +51,18 @@
         "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"alerts": {"type": "array", "items": {"$ref": "#/components/schemas/Alert"}}}}}}}, "400": {"$ref": "#/components/responses/BadRequest"}}
       }
     },
+    "/users/{user_id}/assistant": {
+      "parameters": [{"$ref": "#/components/parameters/user_id"}],
+      "post": {
+        "summary": "Set an alert from plain words",
+        "description": "A deterministic parser (not a language model). It recognises markets (BTC, ETH, EUR/USD, tickers like AAPL), a metric (price, RSI, SMA, EMA, MACD, Bollinger, change %, earnings), a direction (crosses above/below, above, below, oversold) and a level (100k, 1.07, 5%). The rule is created through the normal rules API. A 400 says what is missing.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "example": "alert me when BTC crosses 100k"}}}}}},
+        "responses": {
+          "201": {"description": "Rule created", "content": {"application/json": {"schema": {"type": "object", "properties": {"reply": {"type": "string", "example": "I set an alert for BTC/USD price crossing above 100000."}, "rule": {"$ref": "#/components/schemas/Rule"}}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"}
+        }
+      }
+    },
     "/eval/ticks": {
       "post": {
         "summary": "Feed ticks into the engine through the same path as the live stream",
