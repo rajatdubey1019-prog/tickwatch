@@ -38,7 +38,7 @@ Deployment: the `Dockerfile` runs `go vet` and `go test -race` in the build stag
 | 6. Fundamentals | Done | `field` reads any endpoint and path, including array indexes; missing paths are false. |
 | 7. Thousands of instruments | Done, not load-tested at that size | One shared credit limiter, `429` waits for the next minute, identical calls shared. Daily answers stay cached until the next daily close (midnight UTC for crypto and forex, 16:00 New York for stocks), so a symbol costs about one call per day plus a short refresh window after the close. Fundamentals refresh every 6 h. |
 | 8. News and earnings | Partly | Earnings work through `field` (`earnings.earnings.0.surprise_prc`), and the UI has an earnings filter (report and metric pickers) that fires live on daily rules. No news rules: this key has no news endpoint. |
-| 9. UI | Done | Rule builder with templates and live validation errors, armed rules with a backtest per rule (daily or intraday), live alert feed with browser notifications. |
+| 9. UI | Done | One-screen trader console: an alert assistant that takes plain words, quick presets (Breakout, Oversold, Trend cross, Daily dip), a builder where each side is Price, RSI, SMA, EMA, MACD, Bollinger, Change %, Number or Earnings, with AND conditions in OR groups; Fired and Watching panels, a backtest per rule (daily or intraday), browser notifications; tab bar on phones. |
 
 Beyond the levels: **intraday backtests** for stream rules. `GET .../backtest?interval=5min&bars=500` replays the last N closed bars of a stream interval through the same candle series, indicators and condition evaluation as the live engine, one evaluation per bar close. Each indicator interval is fed from its own bars, so a 15min RSI rule replayed on 5min bars sees 15min candles exactly when they close. `interval=1day` (the default) is the daily backtest above, unchanged.
 
@@ -121,6 +121,7 @@ Local run of `POST /eval/ticks` with 3,000 rules from 300 users on 300 symbols (
 | `GET /users/{user_id}/rules/{rule_id}/backtest?days=30` | `{"alerts": [{"symbol", "triggered_at": "YYYY-MM-DD", "values"}]}` |
 | `GET /users/{user_id}/rules/{rule_id}/backtest?interval=5min&bars=500` | stream rules: `{"alerts": [{"symbol", "triggered_at": "<bar start, RFC 3339>", "values"}], "interval", "bars"}` |
 | `POST /eval/ticks` | `{"accepted": N}` after every tick is checked and saved; all or nothing |
+| `POST /users/{user_id}/assistant` with `{"text": "alert me when BTC crosses 100k"}` | `201 {"reply", "rule"}`: a deterministic parser (no language model) turns the words into a rule and creates it through the rules API; `400` says what is missing |
 
 Example rule:
 
