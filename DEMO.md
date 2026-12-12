@@ -50,11 +50,12 @@ You need Railway access only to restart the engine with `kill -9` at the demo, r
 2. **Arm a live rule.** Click the template "Price crosses above a level" (BTC/USD), set Compare to "is above" and the number to 1, and press "Arm this alert". Within seconds an alert lands in the Alerts column with the price and the tick time. Point out it fired once and will not fire again while the condition stays true.
 3. **Indicator on the stream.** Click "RSI oversold, 5min" and arm it. The engine builds 5-minute candles from ticks itself, warms RSI up from 500 historical candles, and updates it on every closed candle. `go run . check-indicators` shows the engine's values match the API's on the same candles (worst difference 0.0004%).
 4. **Backtests.** Click "Closes above 20-day average" (AAPL, MSFT), arm it, and press "Run backtest" on its card: it lists the days in the last 30 trading days it would have fired. Then on the RSI rule from step 3, keep "5min bars, last 500" and press "Run backtest": the engine replays recent 5-minute bars through the same indicator and rule code it runs live, and lists when it would have fired.
-5. **Restart with kill -9.** Run the demo command from setup step 6. The UI dot turns red for a moment and back to green. Then show:
+5. **Earnings filter.** Pick the template "Earnings surprise above 5%" (AAPL, MSFT) and arm it. Within seconds an alert lands for AAPL only: its latest report beat estimates by 6.06%, MSFT's by 3.6%. In the builder, any side of a condition can be "Earnings" with a report (latest, or up to 3 back) and a metric (surprise %, EPS actual, EPS estimate, EPS beat), so it combines with price and indicators, for example "EPS actual above EPS estimate and daily RSI under 45".
+6. **Restart with kill -9.** Run the demo command from setup step 6. The UI dot turns red for a moment and back to green. Then show:
    - the rules are all still listed,
    - the alerts did not repeat (the always-true BTC rule still has exactly one alert),
    - a new rule still fires, because the stream reconnected.
-6. **Validation for people and agents.** Show a bad request and its reason:
+7. **Validation for people and agents.** Show a bad request and its reason:
    ```bash
    curl -s -X POST https://engine-production-43128018.up.railway.app/users/demo-1/rules \
      -H 'Content-Type: application/json' \

@@ -50,7 +50,7 @@
 
   /* Shell */
   header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 10px 16px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 8px 16px;
     border-bottom: 1px solid var(--line); background: var(--panel);
   }
   .brand { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: -.2px; }
@@ -62,21 +62,43 @@
   .trader input { width: 12rem; }
   @media (max-width: 559px) { .trader { margin-left: 0; width: 100%; } .trader input { width: auto; flex: 1; } }
 
+  /*
+    The page is one screen, like a trading terminal: the document never scrolls.
+    Each panel scrolls its own body; the builder keeps its Arm button pinned.
+    Phone: one panel at a time, picked from the tab bar at the bottom.
+    760px+: builder on the left, alerts over rules on the right.
+    1240px+: three columns, alerts widest as the focal point.
+  */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  header { flex: none; }
   .layout {
-    display: grid; gap: 14px; padding: 14px; grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "alerts" "builder" "rules"; align-items: start;
+    flex: 1; min-height: 0; display: grid; gap: 10px; padding: 10px;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "main";
   }
+  .layout > .panel { grid-area: main; }
+  @media (max-width: 759px) { .layout > .panel:not(.active) { display: none; } }
   @media (min-width: 760px) {
-    .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "builder alerts" "rules alerts"; }
+    .layout { gap: 12px; padding: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-areas: "builder alerts" "builder rules"; }
+    #alertsPanel { grid-area: alerts; } #builder { grid-area: builder; } #rulesPanel { grid-area: rules; }
   }
   @media (min-width: 1240px) {
-    .layout { grid-template-columns: minmax(0, 410px) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "builder alerts rules"; padding: 16px 20px; gap: 16px; }
+    .layout { grid-template-columns: minmax(0, 560px) minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "builder alerts rules"; padding: 14px 20px; gap: 16px; }
   }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
-  @media (min-width: 760px) { .panel { padding: 16px; } }
-  #alertsPanel { grid-area: alerts; } #builder { grid-area: builder; container-type: inline-size; } #rulesPanel { grid-area: rules; }
-  @media (min-width: 760px) { #alertsPanel { min-height: calc(100dvh - 96px); } }
-  .panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+  .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  #builder { container-type: inline-size; }
+  .panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 0 6px; }
+  .panel-foot { flex: none; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
+  .panel-foot .actions { margin-top: 0; }
+  .tabs { display: none; }
+  @media (max-width: 759px) {
+    .tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+    .tabs button { min-height: 52px; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+    .tabs button[aria-selected="true"] { color: var(--text); font-weight: 650; box-shadow: inset 0 2px 0 var(--accent); }
+  }
+  .panel-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
   .panel-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .count { font-family: var(--num); font-size: 13px; color: var(--muted); }
   .panel-head .end { margin-left: auto; }
@@ -152,21 +174,24 @@
 </header>
 
 <main class="layout">
-  <section class="panel" id="alertsPanel" aria-labelledby="alertsTitle">
+  <section class="panel active" id="alertsPanel" aria-labelledby="alertsTitle">
     <div class="panel-head">
       <h2 id="alertsTitle">Alerts</h2>
       <span class="count" id="alertCount" aria-live="polite"></span>
       <button class="quiet end" id="notify" type="button" hidden>Notify me in the browser</button>
     </div>
-    <div id="alertsState" class="state" aria-live="polite"><p>Loading alerts...</p></div>
-    <ol class="list" id="alerts"></ol>
+    <div class="panel-body">
+      <div id="alertsState" class="state" aria-live="polite"><p>Loading alerts...</p></div>
+      <ol class="list" id="alerts"></ol>
+    </div>
   </section>
 
   <section class="panel" id="builder" aria-labelledby="builderTitle">
     <div class="panel-head"><h2 id="builderTitle">New alert</h2></div>
+    <div class="panel-body">
     <div class="field">
-      <span class="label" id="tplLabel">Start from a template</span>
-      <div class="chips" id="templates" role="group" aria-labelledby="tplLabel"></div>
+      <label for="tpl">Start from a template</label>
+      <select id="tpl"><option value="">Choose a template</option></select>
     </div>
     <div class="field">
       <label for="name">Name</label>
@@ -186,17 +211,20 @@
     </div>
     <div id="conds"></div>
     <button type="button" id="addCond">Add condition</button>
-    <p class="help">Indicators on 1min to 1h are checked on every live tick. Interval 1day and fundamental fields are checked on daily candles.</p>
+    <p class="help">Price and indicators on 1min to 1h are checked on every live tick. Earnings, other fundamentals and 1day indicators make a daily rule, checked on each daily candle.</p>
     <details id="adv">
       <summary>Edit as JSON (nested groups, any API indicator)</summary>
       <label for="json" class="label">Rule JSON</label>
       <textarea id="json" spellcheck="false"></textarea>
       <p class="help">While this is open, the JSON here is what gets submitted.</p>
     </details>
-    <div class="actions">
-      <button class="primary" type="button" id="create">Arm this alert</button>
     </div>
-    <div id="createMsg" role="alert"></div>
+    <div class="panel-foot">
+      <div class="actions">
+        <button class="primary" type="button" id="create">Arm this alert</button>
+      </div>
+      <div id="createMsg" role="alert"></div>
+    </div>
   </section>
 
   <section class="panel" id="rulesPanel" aria-labelledby="rulesTitle">
@@ -204,10 +232,18 @@
       <h2 id="rulesTitle">Armed rules</h2>
       <span class="count" id="ruleCount"></span>
     </div>
-    <div id="rulesState" class="state" aria-live="polite"><p>Loading rules...</p></div>
-    <ol class="list" id="rules"></ol>
+    <div class="panel-body">
+      <div id="rulesState" class="state" aria-live="polite"><p>Loading rules...</p></div>
+      <ol class="list" id="rules"></ol>
+    </div>
   </section>
 </main>
+
+<nav class="tabs" aria-label="Sections" role="tablist">
+  <button type="button" role="tab" id="tab-alertsPanel" aria-controls="alertsPanel" aria-selected="true">Alerts</button>
+  <button type="button" role="tab" id="tab-builder" aria-controls="builder" aria-selected="false">New alert</button>
+  <button type="button" role="tab" id="tab-rulesPanel" aria-controls="rulesPanel" aria-selected="false">Rules</button>
+</nav>
 
 <datalist id="indList"></datalist>
 
@@ -236,6 +272,8 @@ const TEMPLATES = [
     conds: [{ left: { price: {} }, op: "crosses_above", right: ind("bbands", "15min", 20, { output: "upper_band" }) }] },
   { label: "Closes above 20-day average", name: "Above 20-day average", symbols: "AAPL, MSFT",
     conds: [{ left: { price: {} }, op: "crosses_above", right: ind("sma", "1day", 20) }] },
+  { label: "Earnings surprise above 5%", name: "Strong earnings beat", symbols: "AAPL, MSFT",
+    conds: [{ left: { field: "earnings.earnings.0.surprise_prc" }, op: "gt", right: { value: 5 } }] },
   { label: "EPS beat and daily RSI under 45", name: "Beat, not overbought", symbols: "AAPL",
     conds: [{ left: { field: "earnings.earnings.0.eps_actual" }, op: "gt", right: { field: "earnings.earnings.0.eps_estimate" } },
             { left: ind("rsi", "1day", 14), op: "lt", right: { value: 45 } }] },
@@ -245,6 +283,7 @@ let user = localStorage.getItem("tw_user") || "trader-1";
 let match = "all";
 let conds = [];
 const ruleNames = {};
+const ruleKinds = {};
 const seen = new Set();
 let since = dayAgo();
 let alertsShown = 0;
@@ -271,7 +310,10 @@ function opnd(o) {
   if (!o) return "?";
   if ("value" in o) return String(o.value);
   if ("price" in o) return "price";
-  if ("field" in o) return o.field;
+  if ("field" in o) {
+    const m = EARN_RE.exec(o.field);
+    return m ? "earnings " + EARN_METRICS[m[2]].toLowerCase() + " (" + EARN_REPORTS[m[1]].toLowerCase() + ")" : o.field;
+  }
   if ("indicator" in o) {
     const i = o.indicator;
     const extra = Object.entries(i).filter(([k]) => !["name", "interval", "output"].includes(k)).map(([, v]) => v);
@@ -288,7 +330,16 @@ function describe(c) {
 
 // ---------- builder ----------
 function blankCond() { return { left: { price: {} }, op: "crosses_above", right: { value: 0 } }; }
-function opType(o) { return "value" in o ? "value" : "price" in o ? "price" : "field" in o ? "field" : "indicator"; }
+// Earnings from /earnings: index 0 is the latest report, newest first.
+const EARN_RE = /^earnings\.earnings\.([0-3])\.(surprise_prc|eps_actual|eps_estimate|difference)$/;
+const EARN_METRICS = { surprise_prc: "Surprise %", eps_actual: "EPS actual", eps_estimate: "EPS estimate", difference: "EPS beat (actual minus estimate)" };
+const EARN_REPORTS = { 0: "Latest report", 1: "Report before that", 2: "2 reports back", 3: "3 reports back" };
+function opType(o) {
+  if ("value" in o) return "value";
+  if ("price" in o) return "price";
+  if ("field" in o) return EARN_RE.test(o.field) ? "earnings" : "field";
+  return "indicator";
+}
 function el(tag, attrs = {}, kids = []) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) { if (k === "text") n.textContent = v; else if (k.startsWith("on")) n[k] = v; else n.setAttribute(k, v); }
@@ -303,11 +354,12 @@ function sub(labelText, control) {
 function operandEditor(o, sideLabel, onChange) {
   const box = el("div", { class: "side" });
   const type = el("select");
-  [["price", "Price"], ["value", "Number"], ["indicator", "Indicator"], ["field", "Fundamental field"]].forEach(([v, l]) => type.add(new Option(l, v)));
+  [["price", "Price"], ["value", "Number"], ["indicator", "Indicator"], ["earnings", "Earnings"], ["field", "Other fundamental field"]].forEach(([v, l]) => type.add(new Option(l, v)));
   type.value = opType(o);
   type.onchange = () => {
     const t = type.value;
-    onChange(t === "price" ? { price: {} } : t === "value" ? { value: 0 } : t === "field" ? { field: "earnings.earnings.0.surprise_prc" } : ind("rsi", "5min", 14), true);
+    onChange(t === "price" ? { price: {} } : t === "value" ? { value: 0 } : t === "earnings" ? { field: "earnings.earnings.0.surprise_prc" }
+      : t === "field" ? { field: "statistics.valuations_metrics.trailing_pe" } : ind("rsi", "5min", 14), true);
   };
   box.appendChild(sub(sideLabel, type));
   const t = opType(o);
@@ -315,6 +367,13 @@ function operandEditor(o, sideLabel, onChange) {
     const inp = el("input", { type: "number", step: "any", inputmode: "decimal" }); inp.value = o.value;
     inp.oninput = () => onChange({ value: parseFloat(inp.value) || 0 });
     box.appendChild(sub("Number", inp));
+  } else if (t === "earnings") {
+    const [, report, metric] = EARN_RE.exec(o.field);
+    const rep = el("select"); Object.entries(EARN_REPORTS).forEach(([v, l]) => rep.add(new Option(l, v))); rep.value = report;
+    const met = el("select"); Object.entries(EARN_METRICS).forEach(([v, l]) => met.add(new Option(l, v))); met.value = metric;
+    const emit = () => onChange({ field: "earnings.earnings." + rep.value + "." + met.value });
+    rep.onchange = emit; met.onchange = emit;
+    box.appendChild(el("div", { class: "ind-grid" }, [sub("Report", rep), sub("Metric", met)]));
   } else if (t === "field") {
     const inp = el("input", { spellcheck: "false", placeholder: "statistics.valuations_metrics.trailing_pe" }); inp.value = o.field;
     inp.oninput = () => onChange({ field: inp.value.trim() });
@@ -394,14 +453,13 @@ $("name").addEventListener("input", syncJSON);
 $("addCond").onclick = () => { conds.push(blankCond()); renderConds(); syncJSON(); };
 $("adv").addEventListener("toggle", () => { if ($("adv").open) $("json").value = JSON.stringify(currentRule(), null, 2); });
 
-TEMPLATES.forEach((t) => {
-  const b = el("button", { type: "button", class: "chip", text: t.label });
-  b.onclick = () => {
-    $("name").value = t.name; $("symbols").value = t.symbols; setMatch("all");
-    conds = JSON.parse(JSON.stringify(t.conds)); renderConds(); renderSymChips(); syncJSON();
-  };
-  $("templates").appendChild(b);
-});
+TEMPLATES.forEach((t, i) => $("tpl").add(new Option(t.label, String(i))));
+$("tpl").onchange = () => {
+  const t = TEMPLATES[Number($("tpl").value)];
+  if (!t) return;
+  $("name").value = t.name; $("symbols").value = t.symbols; setMatch("all");
+  conds = JSON.parse(JSON.stringify(t.conds)); renderConds(); renderSymChips(); syncJSON();
+};
 
 function showCreateMsg(kind, text) {
   const host = $("createMsg"); host.innerHTML = "";
@@ -433,8 +491,9 @@ async function loadRules() {
   try {
     const data = await api("GET", u("/rules"));
     const rules = data.rules || [];
-    rules.forEach((r) => (ruleNames[r.rule_id] = r.name || r.rule_id));
+    rules.forEach((r) => { ruleNames[r.rule_id] = r.name || r.rule_id; ruleKinds[r.rule_id] = r.kind; });
     $("ruleCount").textContent = rules.length ? String(rules.length) : "";
+    ruleTotal = rules.length; tabLabels();
     // Rebuild only when the set of rules changed, so an open backtest result survives the refresh.
     const key = user + "|" + rules.map((r) => r.rule_id).join(",");
     if (key === renderedRules) return;
@@ -472,8 +531,10 @@ function ruleItem(r) {
     try {
       const q = o.value === "1day" ? "?days=30" : "?interval=" + o.value + "&bars=500";
       const d = await api("GET", u("/rules/" + encodeURIComponent(r.rule_id) + "/backtest" + q));
-      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.phrase + "."; return; }
-      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.phrase) + ":</p><table><tbody>" +
+      // Earnings and other fields are today's values on every day of the window (the API has no history of them).
+      const note = /"field"/.test(JSON.stringify(r.condition)) ? " Earnings figures are today's values on every day of the window, so they only gate the other conditions." : "";
+      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.phrase + "." + note; return; }
+      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.phrase) + "." + esc(note) + "</p><table><tbody>" +
         d.alerts.map((a) => "<tr><td>" + esc(when(a.triggered_at)) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>";
     } catch (e) { bt.textContent = "Backtest failed: " + e.message; }
     finally { btBtn.disabled = false; }
@@ -518,7 +579,8 @@ function when(t) { return t.length > 10 ? t.slice(0, 10) + " " + t.slice(11, 16)
 
 // ---------- alerts ----------
 function num(x) { return Math.abs(x) >= 1000 ? x.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(+x.toPrecision(6)); }
-function fmtVals(v) { return Object.entries(v || {}).map(([k, x]) => k + " " + num(x)).join("   "); }
+function valueLabel(k) { return EARN_RE.test(k) ? opnd({ field: k }) : k; }
+function fmtVals(v) { return Object.entries(v || {}).map(([k, x]) => valueLabel(k) + " " + num(x)).join("   "); }
 function clock(t) { return new Date(t).toISOString().slice(11, 19) + " UTC"; }
 function ago(t) {
   const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
@@ -532,12 +594,14 @@ async function pollAlerts() {
     for (const a of d.alerts) {
       if (seen.has(a.alert_id)) continue;
       seen.add(a.alert_id); since = a.detected_at; alertsShown++;
+      if (alertsLoaded && phone.matches && !$("alertsPanel").classList.contains("active")) { awayAlerts++; tabLabels(); }
       const li = el("li", { class: "alert" + (alertsLoaded ? " fresh" : "") });
-      const vals = Object.entries(a.values || {}).map(([k, x]) => "<span>" + esc(k) + " <b>" + esc(num(x)) + "</b></span>").join("");
+      const vals = Object.entries(a.values || {}).map(([k, x]) => "<span>" + esc(valueLabel(k)) + " <b>" + esc(num(x)) + "</b></span>").join("");
+      const source = ruleKinds[a.rule_id] === "daily" ? "daily candle " + a.triggered_at.slice(0, 10) : "tick " + clock(a.triggered_at);
       li.innerHTML = '<div class="alert-top"><span class="sym">' + esc(a.symbol) + '</span><span class="rule-name">' + esc(ruleNames[a.rule_id] || a.rule_id) +
         '</span><time datetime="' + esc(a.detected_at) + '" data-t="' + esc(a.detected_at) + '">' + ago(a.detected_at) + "</time></div>" +
         '<div class="vals">' + vals + "</div>" +
-        '<div class="meta">tick ' + esc(a.triggered_at.length > 10 ? clock(a.triggered_at) : a.triggered_at + " daily close") + " · detected " + esc(clock(a.detected_at)) + "</div>";
+        '<div class="meta">' + esc(source) + " · detected " + esc(clock(a.detected_at)) + "</div>";
       host.prepend(li);
       if (notifyOn && document.hidden) new Notification(a.symbol + ": " + (ruleNames[a.rule_id] || "alert fired"), { body: fmtVals(a.values) });
     }
@@ -573,6 +637,29 @@ if ("Notification" in window) {
     nb.textContent = notifyOn ? "Browser notifications on" : "Notifications blocked in browser settings"; nb.disabled = true;
   };
 }
+
+// ---------- phone tabs (the tab bar only shows below 760px) ----------
+const phone = window.matchMedia("(max-width: 759px)");
+let awayAlerts = 0;
+let ruleTotal = 0;
+function showTab(id) {
+  document.querySelectorAll(".layout > .panel").forEach((p) => p.classList.toggle("active", p.id === id));
+  document.querySelectorAll('.tabs [role="tab"]').forEach((t) => t.setAttribute("aria-selected", String(t.getAttribute("aria-controls") === id)));
+  if (id === "alertsPanel") awayAlerts = 0;
+  tabLabels();
+}
+function tabLabels() {
+  $("tab-alertsPanel").textContent = awayAlerts ? "Alerts (" + awayAlerts + " new)" : "Alerts";
+  $("tab-rulesPanel").textContent = ruleTotal ? "Rules (" + ruleTotal + ")" : "Rules";
+}
+document.querySelectorAll('.tabs [role="tab"]').forEach((t) => (t.onclick = () => showTab(t.getAttribute("aria-controls"))));
+// Links to the builder open its tab on phones and move focus to its first control.
+document.addEventListener("click", (e) => {
+  if (!e.target.closest('a[href="#builder"]')) return;
+  e.preventDefault();
+  showTab("builder");
+  $("tpl").focus();
+});
 
 conds = [blankCond()]; renderConds(); renderSymChips(); syncJSON();
 health(); loadRules().then(pollAlerts);
