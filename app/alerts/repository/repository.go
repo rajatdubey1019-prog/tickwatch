@@ -22,7 +22,7 @@ func (r *Repository) InsertTx(ctx context.Context, tx *sql.Tx, list []alerts.Ale
 	if len(list) == 0 {
 		return nil
 	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO alerts (alert_id, user_id, rule_id, symbol, triggered_at, detected_at, vals) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO alerts (alert_id, user_id, rule_id, symbol, triggered_at, received_at, detected_at, vals) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare alert insert: %w", err)
 	}
@@ -32,7 +32,7 @@ func (r *Repository) InsertTx(ctx context.Context, tx *sql.Tx, list []alerts.Ale
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.ExecContext(ctx, a.ID, a.UserID, a.RuleID, a.Symbol, a.TriggeredAt.UnixMicro(), a.DetectedAt.UnixMicro(), string(vals)); err != nil {
+		if _, err := stmt.ExecContext(ctx, a.ID, a.UserID, a.RuleID, a.Symbol, a.TriggeredAt.UnixMicro(), a.ReceivedAt.UnixMicro(), a.DetectedAt.UnixMicro(), string(vals)); err != nil {
 			return fmt.Errorf("insert alert: %w", err)
 		}
 	}
@@ -42,7 +42,7 @@ func (r *Repository) InsertTx(ctx context.Context, tx *sql.Tx, list []alerts.Ale
 // ListSince returns a user's alerts detected at or after since, oldest first.
 func (r *Repository) ListSince(ctx context.Context, userID string, since time.Time, limit int) ([]alerts.Alert, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT alert_id, rule_id, symbol, triggered_at, detected_at, vals FROM alerts
+		`SELECT alert_id, rule_id, symbol, triggered_at, received_at, detected_at, vals FROM alerts
 		 WHERE user_id = ? AND detected_at >= ? ORDER BY detected_at, seq LIMIT ?`,
 		userID, since.UnixMicro(), limit)
 	if err != nil {
@@ -52,15 +52,18 @@ func (r *Repository) ListSince(ctx context.Context, userID string, since time.Ti
 	out := []alerts.Alert{}
 	for rows.Next() {
 		var (
-			a        alerts.Alert
-			trig, de int64
-			vals     string
+			a             alerts.Alert
+			trig, rec, de int64
+			vals          string
 		)
-		if err := rows.Scan(&a.ID, &a.RuleID, &a.Symbol, &trig, &de, &vals); err != nil {
+		if err := rows.Scan(&a.ID, &a.RuleID, &a.Symbol, &trig, &rec, &de, &vals); err != nil {
 			return nil, err
 		}
 		a.UserID = userID
 		a.TriggeredAt = time.UnixMicro(trig).UTC()
+		if rec > 0 {
+			a.ReceivedAt = time.UnixMicro(rec).UTC()
+		}
 		a.DetectedAt = time.UnixMicro(de).UTC()
 		_ = json.Unmarshal([]byte(vals), &a.Values)
 		out = append(out, a)

@@ -17,7 +17,9 @@ import (
 	alertrepo "github.com/rajatdubey1019-prog/tickwatch/app/alerts/repository"
 	alertsvc "github.com/rajatdubey1019-prog/tickwatch/app/alerts/service"
 	dailyctl "github.com/rajatdubey1019-prog/tickwatch/app/daily/controller"
+	dailyrepo "github.com/rajatdubey1019-prog/tickwatch/app/daily/repository"
 	dailysvc "github.com/rajatdubey1019-prog/tickwatch/app/daily/service"
+	dailyworker "github.com/rajatdubey1019-prog/tickwatch/app/daily/worker"
 	mdservice "github.com/rajatdubey1019-prog/tickwatch/app/marketdata/service"
 	mdworker "github.com/rajatdubey1019-prog/tickwatch/app/marketdata/worker"
 	"github.com/rajatdubey1019-prog/tickwatch/app/platform/config"
@@ -61,7 +63,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	feed := mdworker.New(cfg.APIKey, log)
 	alerts := alertrepo.New(db)
 	engine := streamsvc.New(log, streamrepo.New(db, alerts), feed, md)
-	rules := rulesvc.New(rulerepo.New(db), engine)
+	rules := rulesvc.New(rulerepo.New(db))
+	daily := dailysvc.New(md, rules)
+	dailyRunner := dailyworker.New(log, daily, dailyrepo.New(db, alerts))
+	rules.Subscribe(engine, dailyRunner)
 
 	all, err := rules.All(ctx)
 	if err != nil {
@@ -70,17 +75,21 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err := engine.Restore(ctx, all); err != nil {
 		return err
 	}
+	if err := dailyRunner.Restore(ctx, all); err != nil {
+		return fmt.Errorf("restore daily state: %w", err)
+	}
 	engineDone := make(chan struct{})
 	go func() {
 		engine.Run(ctx)
 		close(engineDone)
 	}()
 	go feed.Run(ctx, engine.Submit)
+	go dailyRunner.Run(ctx)
 
 	router := httpserver.New(log,
 		rulectl.New(rules),
 		alertctl.New(alertsvc.New(alerts)),
-		dailyctl.New(dailysvc.New(md, rules)),
+		dailyctl.New(daily),
 		streamctl.New(engine),
 	)
 	srv := &http.Server{Addr: cfg.Addr, Handler: router, ReadHeaderTimeout: 10 * time.Second}

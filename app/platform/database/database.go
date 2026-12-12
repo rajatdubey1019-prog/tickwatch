@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
@@ -45,7 +46,19 @@ CREATE TABLE IF NOT EXISTS symbol_state (
 	symbol TEXT PRIMARY KEY,
 	data   BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS daily_state (
+	rule_id TEXT NOT NULL,
+	symbol  TEXT NOT NULL,
+	data    BLOB NOT NULL,
+	PRIMARY KEY (rule_id, symbol)
+);
 `
+
+// migrations run in order after the schema; "duplicate column" means already applied.
+var migrations = []string{
+	`ALTER TABLE alerts ADD COLUMN received_at INTEGER NOT NULL DEFAULT 0`,
+}
 
 // Open opens (creating if needed) the database at path and applies the schema.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
@@ -64,6 +77,12 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	for _, m := range migrations {
+		if _, err := db.ExecContext(ctx, m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			_ = db.Close()
+			return nil, fmt.Errorf("migrate: %w", err)
+		}
 	}
 	return db, nil
 }

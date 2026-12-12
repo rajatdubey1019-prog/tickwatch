@@ -28,10 +28,12 @@ type Service struct {
 	listeners []Listener
 }
 
-// New returns a rule service that notifies listeners.
-func New(repo *repository.Repository, listeners ...Listener) *Service {
-	return &Service{repo: repo, listeners: listeners}
-}
+// New returns a rule service.
+func New(repo *repository.Repository) *Service { return &Service{repo: repo} }
+
+// Subscribe adds listeners told about every rule added or removed. Call it
+// before serving requests.
+func (s *Service) Subscribe(listeners ...Listener) { s.listeners = append(s.listeners, listeners...) }
 
 const maxSymbols = 500
 

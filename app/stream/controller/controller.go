@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -37,6 +38,7 @@ type tickIn struct {
 }
 
 func (ctl *Controller) ticks(c *gin.Context) {
+	received := time.Now().UTC()
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBody))
 	if err != nil {
 		httpserver.Fail(c, apierr.BadRequest("body: %v", err))
@@ -73,7 +75,7 @@ func (ctl *Controller) ticks(c *gin.Context) {
 			httpserver.Fail(c, apierr.BadRequest("ticks[%d].timestamp: required, an RFC 3339 time like 2026-12-12T15:00:00.120Z", i))
 			return
 		}
-		ticks = append(ticks, service.Tick{Symbol: sym, Price: *t.Price, At: at})
+		ticks = append(ticks, service.Tick{Symbol: sym, Price: *t.Price, At: at, ReceivedAt: received})
 	}
 	if err := ctl.engine.Ingest(c.Request.Context(), ticks); err != nil {
 		httpserver.Fail(c, err)

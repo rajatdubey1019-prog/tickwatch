@@ -72,8 +72,10 @@ func (r *Repository) Delete(ctx context.Context, userID, ruleID string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM rule_state WHERE rule_id = ?`, ruleID); err != nil {
-		return fmt.Errorf("delete rule state: %w", err)
+	for _, table := range []string{"rule_state", "daily_state"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE rule_id = ?`, ruleID); err != nil {
+			return fmt.Errorf("delete %s: %w", table, err)
+		}
 	}
 	return tx.Commit()
 }

@@ -49,7 +49,10 @@ type Warmer interface {
 type Tick struct {
 	Symbol string
 	Price  float64
-	At     time.Time
+	// At is the tick's own timestamp.
+	At time.Time
+	// ReceivedAt is when the engine received it.
+	ReceivedAt time.Time
 }
 
 // Engine evaluates stream rules on ticks.
@@ -111,7 +114,7 @@ func (e *Engine) Run(ctx context.Context) {
 func (e *Engine) Submit(symbol string, price float64, at time.Time) {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(symbol))
-	e.shards[h.Sum32()%uint32(len(e.shards))] <- Tick{Symbol: symbol, Price: price, At: at}
+	e.shards[h.Sum32()%uint32(len(e.shards))] <- Tick{Symbol: symbol, Price: price, At: at, ReceivedAt: time.Now().UTC()}
 }
 
 func (e *Engine) consume(ctx context.Context, ch chan Tick) {
@@ -217,6 +220,7 @@ func (e *Engine) apply(st *symbolState, t Tick) ([]alerts.Alert, []repository.Ru
 			RuleID:      r.ID,
 			Symbol:      st.symbol,
 			TriggeredAt: t.At,
+			ReceivedAt:  t.ReceivedAt,
 			DetectedAt:  time.Now().UTC(),
 			Values:      values,
 		})

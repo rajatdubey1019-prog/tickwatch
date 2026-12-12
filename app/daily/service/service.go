@@ -83,24 +83,9 @@ func (s *Service) Backtest(ctx context.Context, userID, ruleID string, days int)
 
 func (s *Service) backtestSymbol(ctx context.Context, rule *rules.Rule, symbol string, days int) ([]Alert, error) {
 	// One extra candle before the window seeds crossings and the active flag.
-	candles, err := s.md.DailyCandles(ctx, symbol, days+1)
+	candles, env, err := s.load(ctx, rule, symbol, days+1)
 	if err != nil {
 		return nil, err
-	}
-	env := &dayEnv{indicators: map[string]map[string]float64{}, fields: map[string]fieldValue{}}
-	for _, spec := range rule.Compiled.Indicators {
-		series, err := s.md.IndicatorSeries(ctx, symbol, spec, days+1)
-		if err != nil {
-			return nil, err
-		}
-		env.indicators[spec.Key] = series
-	}
-	for _, path := range rule.Compiled.Fields {
-		v, ok, err := s.md.Field(ctx, symbol, path)
-		if err != nil {
-			return nil, err
-		}
-		env.fields[path] = fieldValue{v: v, ok: ok}
 	}
 	start := max(len(candles)-days, 0)
 	var st condition.State
@@ -113,6 +98,77 @@ func (s *Service) backtestSymbol(ctx context.Context, rule *rules.Rule, symbol s
 		}
 	}
 	return out, nil
+}
+
+// State is a daily rule's memory for one symbol between live evaluations.
+type State struct {
+	LastDate string          `json:"last_date"`
+	Cond     condition.State `json:"cond"`
+}
+
+// Fired is one live daily firing.
+type Fired struct {
+	Date   string
+	Values map[string]float64
+}
+
+// Advance evaluates every closed daily candle newer than st.LastDate and
+// returns the firings. A new rule starts on the newest closed candle, with
+// the candle before it seeding crossings only, so a rule that is already
+// true fires once, like a stream rule on its first tick.
+func (s *Service) Advance(ctx context.Context, rule *rules.Rule, symbol string, st *State) ([]Fired, bool, error) {
+	candles, env, err := s.load(ctx, rule, symbol, liveWindow)
+	if err != nil {
+		return nil, false, upstream(symbol, err)
+	}
+	if len(candles) == 0 || candles[len(candles)-1].Date <= st.LastDate {
+		return nil, false, nil
+	}
+	if st.LastDate == "" && len(candles) >= 2 {
+		env.candle = candles[len(candles)-2]
+		rule.Compiled.Evaluate(env, &st.Cond)
+		st.Cond.Active = false
+		st.LastDate = env.candle.Date
+	}
+	var out []Fired
+	for _, c := range candles {
+		if c.Date <= st.LastDate {
+			continue
+		}
+		env.candle = c
+		if fired, values := rule.Compiled.Evaluate(env, &st.Cond); fired {
+			out = append(out, Fired{Date: c.Date, Values: values})
+		}
+		st.LastDate = c.Date
+	}
+	return out, true, nil
+}
+
+// liveWindow is how many recent candles a live evaluation reads.
+const liveWindow = 5
+
+// load fetches n closed candles and everything the rule reads on them.
+func (s *Service) load(ctx context.Context, rule *rules.Rule, symbol string, n int) ([]mdservice.DayCandle, *dayEnv, error) {
+	candles, err := s.md.DailyCandles(ctx, symbol, n)
+	if err != nil {
+		return nil, nil, err
+	}
+	env := &dayEnv{indicators: map[string]map[string]float64{}, fields: map[string]fieldValue{}}
+	for _, spec := range rule.Compiled.Indicators {
+		series, err := s.md.IndicatorSeries(ctx, symbol, spec, n)
+		if err != nil {
+			return nil, nil, err
+		}
+		env.indicators[spec.Key] = series
+	}
+	for _, path := range rule.Compiled.Fields {
+		v, ok, err := s.md.Field(ctx, symbol, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		env.fields[path] = fieldValue{v: v, ok: ok}
+	}
+	return candles, env, nil
 }
 
 func upstream(symbol string, err error) error {
