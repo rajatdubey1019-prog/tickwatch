@@ -161,6 +161,7 @@
   .desc { font-family: var(--num); font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
   .rule .actions { margin-top: 8px; gap: 8px; }
   .bt { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 13px; max-height: 280px; overflow-y: auto; }
+  .bt-why { margin: 4px 0; color: var(--muted); overflow-wrap: anywhere; }
   .bt-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: end; margin-top: 8px; }
   .bt-pick label { flex: 1 0 100%; font-size: 12px; color: var(--muted); }
   /* The range picker keeps room for its longest label; the button wraps below it in narrow columns. */
@@ -615,9 +616,12 @@ function ruleItem(r) {
       const d = await api("GET", u("/rules/" + encodeURIComponent(r.rule_id) + "/backtest" + q));
       // Earnings and other fields are today's values on every day of the window (the API has no history of them).
       const note = /"field"/.test(JSON.stringify(r.condition)) ? " Earnings figures are today's values on every day of the window, so they only gate the other conditions." : "";
-      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.phrase + "." + note; return; }
-      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.phrase) + "." + esc(note) + "</p><table><tbody>" +
-        d.alerts.map((a) => "<tr><td>" + esc(when(a.triggered_at)) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>";
+      const head = d.alerts.length
+        ? "Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + o.phrase + "." + note
+        : "Would not have fired in the " + o.phrase + "." + note;
+      bt.innerHTML = "<p class='meta'>" + esc(head) + "</p>" + (d.symbols || []).map((s) => "<p class='bt-why'>" + esc(explain(s, d.alerts.some((a) => a.symbol === s.symbol))) + "</p>").join("") +
+        (d.alerts.length ? "<table><tbody>" +
+        d.alerts.map((a) => "<tr><td>" + esc(when(a.triggered_at)) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>" : "");
     } catch (e) { bt.textContent = "Backtest failed: " + e.message; }
     finally { btBtn.disabled = false; }
   };
@@ -658,6 +662,17 @@ function backtestOptions(r) {
   return opts;
 }
 function when(t) { return t.length > 10 ? t.slice(0, 10) + " " + t.slice(11, 16) + " UTC" : t; }
+
+// One line per symbol saying what the window looked like. A rule fires only when its
+// condition turns from false to true, so "no firings" has a reason worth showing.
+function explain(s, fired) {
+  const range = "price " + num(s.price_min) + " to " + num(s.price_max) + ", " + when(s.from) + " to " + when(s.to);
+  const base = s.symbol + ": true on " + s.true_bars + " of " + s.bars + " bars (" + range + ").";
+  if (fired || !s.bars) return base;
+  if (s.true_bars === 0) return base + " The condition never held in this window.";
+  if (s.true_bars === s.bars && s.true_before_window) return base + " It was already true before the window and stayed true, so it never turned from false to true. Live, it fires once the moment it is armed.";
+  return base + " It was true from before the window and never turned true again after going false.";
+}
 
 // ---------- alerts ----------
 function num(x) { return Math.abs(x) >= 1000 ? x.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(+x.toPrecision(6)); }
