@@ -468,12 +468,12 @@ function ruleItem(r) {
   const btBtn = el("button", { type: "button", text: "Run backtest", "aria-label": "Run backtest for " + label });
   btBtn.onclick = async () => {
     const o = opts.find((x) => x.value === range.value);
-    bt.hidden = false; bt.textContent = "Replaying " + o.label.toLowerCase() + "..."; btBtn.disabled = true;
+    bt.hidden = false; bt.textContent = "Replaying the " + o.phrase + "..."; btBtn.disabled = true;
     try {
       const q = o.value === "1day" ? "?days=30" : "?interval=" + o.value + "&bars=500";
       const d = await api("GET", u("/rules/" + encodeURIComponent(r.rule_id) + "/backtest" + q));
-      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.label.toLowerCase() + "."; return; }
-      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.label.toLowerCase()) + ":</p><table><tbody>" +
+      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.phrase + "."; return; }
+      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.phrase) + ":</p><table><tbody>" +
         d.alerts.map((a) => "<tr><td>" + esc(when(a.triggered_at)) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>";
     } catch (e) { bt.textContent = "Backtest failed: " + e.message; }
     finally { btBtn.disabled = false; }
@@ -504,11 +504,11 @@ function indicatorIntervals(node, acc = []) {
   return acc;
 }
 function backtestOptions(r) {
-  const daily = { value: "1day", label: "Last 30 trading days (daily candles)" };
+  const daily = { value: "1day", label: "Daily, last 30 days", phrase: "last 30 trading days" };
   if (r.kind === "daily") return [Object.assign(daily, { preferred: true })];
   const ivs = indicatorIntervals(r.condition).filter((iv) => STREAM_IV.includes(iv));
   const finest = ivs.length ? Math.min(...ivs.map((iv) => STREAM_IV.indexOf(iv))) : STREAM_IV.length - 1;
-  const opts = STREAM_IV.slice(0, finest + 1).map((iv) => ({ value: iv, label: "Last 500 bars of " + iv }));
+  const opts = STREAM_IV.slice(0, finest + 1).map((iv) => ({ value: iv, label: iv + " bars, last 500", phrase: "last 500 bars of " + iv }));
   const preferred = ivs.length ? opts[opts.length - 1] : opts.find((o) => o.value === "5min");
   preferred.preferred = true;
   if (!ivs.length) opts.push(daily);
