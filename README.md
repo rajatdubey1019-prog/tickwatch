@@ -4,6 +4,7 @@ A real-time market alert engine in Go on the Twelve Data feed. Traders describe 
 
 - **API:** https://engine-production-43128018.up.railway.app (machine-readable description at [`/openapi.json`](https://engine-production-43128018.up.railway.app/openapi.json))
 - **UI:** https://tickwatch-six.vercel.app
+- **Demo and operations runbook:** [`DEMO.md`](DEMO.md)
 
 ## Run it
 
