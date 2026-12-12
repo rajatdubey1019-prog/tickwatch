@@ -125,6 +125,16 @@
   .sub { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .sub label { font-size: 12px; color: var(--muted); }
   .help { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .ask-log { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .ask-log li { border-left: 2px solid var(--line-strong); padding: 2px 0 2px 8px; }
+  .ask-log p { margin: 0; overflow-wrap: anywhere; }
+  .ask-you { color: var(--muted); }
+  .ask-ok { color: var(--text); } .ask-err { color: var(--bad); }
+  .group { border: 1px dashed var(--line-strong); border-radius: 8px; padding: 8px; margin-bottom: 4px; }
+  .group-title { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+  .or-sep { text-align: center; margin: 6px 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+  #addGroup { margin-top: 4px; }
   details { margin: 10px 0 4px; }
   summary { color: var(--muted); font-size: 13px; min-height: var(--tap); display: flex; align-items: center; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
@@ -151,8 +161,10 @@
   .desc { font-family: var(--num); font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
   .rule .actions { margin-top: 8px; gap: 8px; }
   .bt { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 13px; max-height: 280px; overflow-y: auto; }
-  .bt-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; margin-top: 8px; }
-  .bt-pick label { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .bt-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: end; margin-top: 8px; }
+  .bt-pick label { flex: 1 0 100%; font-size: 12px; color: var(--muted); }
+  /* The range picker keeps room for its longest label; the button wraps below it in narrow columns. */
+  .bt-pick select { flex: 1 1 10.5rem; min-width: 10.5rem; width: auto; }
   .bt table { width: 100%; border-collapse: collapse; font-family: var(--num); }
   .bt td { padding: 3px 4px; vertical-align: top; overflow-wrap: anywhere; }
   .state { color: var(--muted); padding: 18px 4px; }
@@ -176,7 +188,7 @@
 <main class="layout">
   <section class="panel active" id="alertsPanel" aria-labelledby="alertsTitle">
     <div class="panel-head">
-      <h2 id="alertsTitle">Alerts</h2>
+      <h2 id="alertsTitle">Fired</h2>
       <span class="count" id="alertCount" aria-live="polite"></span>
       <button class="quiet end" id="notify" type="button" hidden>Notify me in the browser</button>
     </div>
@@ -190,7 +202,19 @@
     <div class="panel-head"><h2 id="builderTitle">New alert</h2></div>
     <div class="panel-body">
     <div class="field">
-      <label for="tpl">Start from a template</label>
+      <label for="ask">Alert assistant: describe the alert in words</label>
+      <div class="ask-row">
+        <input id="ask" placeholder="Alert me when BTC crosses 100k" autocomplete="off">
+        <button type="button" id="askBtn">Set alert</button>
+      </div>
+      <ol class="ask-log" id="askLog" aria-live="polite"></ol>
+    </div>
+    <div class="field">
+      <span class="label" id="presetLabel">Quick presets</span>
+      <div class="chips" id="presets" role="group" aria-labelledby="presetLabel"></div>
+    </div>
+    <div class="field">
+      <label for="tpl">More templates</label>
       <select id="tpl"><option value="">Choose a template</option></select>
     </div>
     <div class="field">
@@ -202,15 +226,9 @@
       <input id="symbols" placeholder="BTC/USD, EUR/USD" spellcheck="false" autocomplete="off">
       <div class="chips" id="symChips" role="group" aria-label="Common symbols"></div>
     </div>
-    <div class="field" id="matchField" hidden>
-      <span class="label" id="matchLabel">Fire when</span>
-      <div class="seg" id="match" role="group" aria-labelledby="matchLabel">
-        <button type="button" data-v="all" aria-pressed="true">All conditions</button>
-        <button type="button" data-v="any" aria-pressed="false">Any condition</button>
-      </div>
-    </div>
+    <p class="label">Fire when all conditions in a group are true. Groups are alternatives: any one group is enough.</p>
     <div id="conds"></div>
-    <button type="button" id="addCond">Add condition</button>
+    <button type="button" id="addGroup">Add group (OR)</button>
     <p class="help">Price and indicators on 1min to 1h are checked on every live tick. Earnings, other fundamentals and 1day indicators make a daily rule, checked on each daily candle.</p>
     <details id="adv">
       <summary>Edit as JSON (nested groups, any API indicator)</summary>
@@ -229,7 +247,7 @@
 
   <section class="panel" id="rulesPanel" aria-labelledby="rulesTitle">
     <div class="panel-head">
-      <h2 id="rulesTitle">Armed rules</h2>
+      <h2 id="rulesTitle">Watching</h2>
       <span class="count" id="ruleCount"></span>
     </div>
     <div class="panel-body">
@@ -240,9 +258,9 @@
 </main>
 
 <nav class="tabs" aria-label="Sections" role="tablist">
-  <button type="button" role="tab" id="tab-alertsPanel" aria-controls="alertsPanel" aria-selected="true">Alerts</button>
+  <button type="button" role="tab" id="tab-alertsPanel" aria-controls="alertsPanel" aria-selected="true">Fired</button>
   <button type="button" role="tab" id="tab-builder" aria-controls="builder" aria-selected="false">New alert</button>
-  <button type="button" role="tab" id="tab-rulesPanel" aria-controls="rulesPanel" aria-selected="false">Rules</button>
+  <button type="button" role="tab" id="tab-rulesPanel" aria-controls="rulesPanel" aria-selected="false">Watching</button>
 </nav>
 
 <datalist id="indList"></datalist>
@@ -280,8 +298,8 @@ const TEMPLATES = [
 ];
 
 let user = localStorage.getItem("tw_user") || "trader-1";
-let match = "all";
-let conds = [];
+
+let groups = [];
 const ruleNames = {};
 const ruleKinds = {};
 const seen = new Set();
@@ -334,11 +352,24 @@ function blankCond() { return { left: { price: {} }, op: "crosses_above", right:
 const EARN_RE = /^earnings\.earnings\.([0-3])\.(surprise_prc|eps_actual|eps_estimate|difference)$/;
 const EARN_METRICS = { surprise_prc: "Surprise %", eps_actual: "EPS actual", eps_estimate: "EPS estimate", difference: "EPS beat (actual minus estimate)" };
 const EARN_REPORTS = { 0: "Latest report", 1: "Report before that", 2: "2 reports back", 3: "3 reports back" };
+// Indicators with their own entry in the operand list; anything else is "Other indicator".
+const NAMED_IND = { rsi: "RSI", sma: "SMA", ema: "EMA", macd: "MACD", bbands: "Bollinger", roc: "Change %" };
+const IND_PERIOD = { rsi: 14, sma: 20, ema: 20, macd: 0, bbands: 20, roc: 12 };
+const TYPE_OPTIONS = [["price", "Price"], ["rsi", "RSI"], ["sma", "SMA"], ["ema", "EMA"], ["macd", "MACD"], ["bbands", "Bollinger"], ["roc", "Change %"],
+  ["value", "Number"], ["earnings", "Earnings"], ["indicator", "Other indicator"], ["field", "Other fundamental field"]];
 function opType(o) {
   if ("value" in o) return "value";
   if ("price" in o) return "price";
   if ("field" in o) return EARN_RE.test(o.field) ? "earnings" : "field";
-  return "indicator";
+  return NAMED_IND[o.indicator.name] ? o.indicator.name : "indicator";
+}
+function newOperand(t) {
+  if (t === "price") return { price: {} };
+  if (t === "value") return { value: 0 };
+  if (t === "earnings") return { field: "earnings.earnings.0.surprise_prc" };
+  if (t === "field") return { field: "statistics.valuations_metrics.trailing_pe" };
+  if (t === "indicator") return ind("adx", "1day", 14);
+  return ind(t, "5min", IND_PERIOD[t], OUTPUTS[t] ? { output: OUTPUTS[t][0] } : {});
 }
 function el(tag, attrs = {}, kids = []) {
   const n = document.createElement(tag);
@@ -354,13 +385,9 @@ function sub(labelText, control) {
 function operandEditor(o, sideLabel, onChange) {
   const box = el("div", { class: "side" });
   const type = el("select");
-  [["price", "Price"], ["value", "Number"], ["indicator", "Indicator"], ["earnings", "Earnings"], ["field", "Other fundamental field"]].forEach(([v, l]) => type.add(new Option(l, v)));
+  TYPE_OPTIONS.forEach(([v, l]) => type.add(new Option(l, v)));
   type.value = opType(o);
-  type.onchange = () => {
-    const t = type.value;
-    onChange(t === "price" ? { price: {} } : t === "value" ? { value: 0 } : t === "earnings" ? { field: "earnings.earnings.0.surprise_prc" }
-      : t === "field" ? { field: "statistics.valuations_metrics.trailing_pe" } : ind("rsi", "5min", 14), true);
-  };
+  type.onchange = () => onChange(newOperand(type.value), true);
   box.appendChild(sub(sideLabel, type));
   const t = opType(o);
   if (t === "value") {
@@ -378,20 +405,25 @@ function operandEditor(o, sideLabel, onChange) {
     const inp = el("input", { spellcheck: "false", placeholder: "statistics.valuations_metrics.trailing_pe" }); inp.value = o.field;
     inp.oninput = () => onChange({ field: inp.value.trim() });
     box.appendChild(sub("Field path (endpoint.path)", inp));
-  } else if (t === "indicator") {
+  } else if ("indicator" in o) {
+    // Named indicators (RSI, SMA, ...) fix the name; "Other indicator" takes any API indicator name.
     const i = o.indicator;
+    const named = t !== "indicator";
     const name = el("input", { list: "indList", spellcheck: "false" }); name.value = i.name;
     const iv = el("select"); INTERVALS.forEach((x) => iv.add(new Option(x, x))); iv.value = i.interval;
     const tp = el("input", { type: "number", min: "1", inputmode: "numeric", placeholder: "default" }); tp.value = i.time_period || "";
-    const grid = el("div", { class: "ind-grid" }, [sub("Indicator", name), sub("Interval", iv), sub("Period", tp)]);
+    const parts = named ? [sub("Interval", iv)] : [sub("Indicator", name), sub("Interval", iv)];
+    if (i.name !== "macd") parts.push(sub("Period", tp));
+    const grid = el("div", { class: "ind-grid" }, parts);
     let out = null;
     if (OUTPUTS[i.name]) {
       out = el("select"); OUTPUTS[i.name].forEach((x) => out.add(new Option(x, x))); out.value = i.output || OUTPUTS[i.name][0];
       grid.appendChild(sub("Output", out));
-    } else { grid.lastChild.classList.add("wide"); }
+    }
+    if (grid.children.length % 2) grid.lastChild.classList.add("wide");
     box.appendChild(grid);
     const emit = (rerender) => {
-      const n = name.value.trim().toLowerCase();
+      const n = named ? i.name : name.value.trim().toLowerCase();
       const next = { name: n, interval: iv.value };
       if (tp.value) next.time_period = parseInt(tp.value, 10);
       if (OUTPUTS[n]) next.output = out && OUTPUTS[n].includes(out.value) ? out.value : OUTPUTS[n][0];
@@ -403,37 +435,49 @@ function operandEditor(o, sideLabel, onChange) {
   return box;
 }
 
+// groups: conditions inside a group must all hold (AND); groups are alternatives (OR).
 function renderConds() {
   const host = $("conds"); host.innerHTML = "";
-  $("matchField").hidden = conds.length < 2;
-  conds.forEach((c, idx) => {
-    const set = (side) => (v, rerender) => { conds[idx][side] = v; syncJSON(); if (rerender) renderConds(); };
-    const op = el("select"); Object.entries(OPS).forEach(([v, l]) => op.add(new Option(l, v))); op.value = c.op;
-    op.onchange = () => { conds[idx].op = op.value; syncJSON(); };
-    const remove = el("button", { type: "button", class: "quiet", text: "Remove", "aria-label": "Remove condition " + (idx + 1) });
-    remove.onclick = () => { conds.splice(idx, 1); if (!conds.length) conds.push(blankCond()); renderConds(); syncJSON(); };
-    const head = el("div", { class: "cond-head" }, [el("span", { text: "Condition " + (idx + 1) }), remove]);
-    const grid = el("div", { class: "cond-grid" }, [
-      operandEditor(c.left, "Left side", set("left")),
-      el("div", { class: "side" }, [sub("Compare", op)]),
-      operandEditor(c.right, "Right side", set("right")),
-    ]);
-    host.appendChild(el("div", { class: "cond", role: "group", "aria-label": "Condition " + (idx + 1) }, [head, grid]));
+  groups.forEach((g, gi) => {
+    if (gi > 0) host.appendChild(el("p", { class: "or-sep", text: "OR" }));
+    const box = el("div", { class: "group", role: "group", "aria-label": "Group " + (gi + 1) });
+    if (groups.length > 1) box.appendChild(el("p", { class: "group-title", text: "Group " + (gi + 1) + ": all of these" }));
+    g.forEach((c, ci) => {
+      const label = (groups.length > 1 ? "Group " + (gi + 1) + ", condition " : "Condition ") + (ci + 1);
+      const set = (side) => (v, rerender) => { g[ci][side] = v; syncJSON(); if (rerender) renderConds(); };
+      const op = el("select"); Object.entries(OPS).forEach(([v, l]) => op.add(new Option(l, v))); op.value = c.op;
+      op.onchange = () => { g[ci].op = op.value; syncJSON(); };
+      const remove = el("button", { type: "button", class: "quiet", text: "Remove", "aria-label": "Remove " + label.toLowerCase() });
+      remove.onclick = () => {
+        g.splice(ci, 1);
+        if (!g.length) groups.splice(gi, 1);
+        if (!groups.length) groups = [[blankCond()]];
+        renderConds(); syncJSON();
+      };
+      const head = el("div", { class: "cond-head" }, [el("span", { text: ci > 0 ? "AND " + label : label }), remove]);
+      const grid = el("div", { class: "cond-grid" }, [
+        operandEditor(c.left, "Left side", set("left")),
+        el("div", { class: "side" }, [sub("Compare", op)]),
+        operandEditor(c.right, "Right side", set("right")),
+      ]);
+      box.appendChild(el("div", { class: "cond", role: "group", "aria-label": label }, [head, grid]));
+    });
+    const add = el("button", { type: "button", class: "add-cond", text: "Add condition (AND)", "aria-label": "Add condition to group " + (gi + 1) });
+    add.onclick = () => { g.push(blankCond()); renderConds(); syncJSON(); };
+    box.appendChild(add);
+    host.appendChild(box);
   });
 }
 
-function currentCondition() { return conds.length === 1 ? conds[0] : { [match]: conds }; }
+function currentCondition() {
+  const part = (g) => (g.length === 1 ? g[0] : { all: g });
+  return groups.length === 1 ? part(groups[0]) : { any: groups.map(part) };
+}
 function currentRule() {
   return { name: $("name").value.trim(), symbols: $("symbols").value.split(",").map((s) => s.trim()).filter(Boolean), condition: currentCondition() };
 }
 function syncJSON() { if (!$("adv").open) $("json").value = JSON.stringify(currentRule(), null, 2); }
 
-function setMatch(m) {
-  match = m;
-  document.querySelectorAll("#match button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === m)));
-  syncJSON();
-}
-document.querySelectorAll("#match button").forEach((b) => (b.onclick = () => setMatch(b.dataset.v)));
 
 function renderSymChips() {
   const cur = $("symbols").value.split(",").map((s) => s.trim()).filter(Boolean);
@@ -450,16 +494,54 @@ function renderSymChips() {
 }
 $("symbols").addEventListener("input", () => { renderSymChips(); syncJSON(); });
 $("name").addEventListener("input", syncJSON);
-$("addCond").onclick = () => { conds.push(blankCond()); renderConds(); syncJSON(); };
+$("addGroup").onclick = () => { groups.push([blankCond()]); renderConds(); syncJSON(); };
 $("adv").addEventListener("toggle", () => { if ($("adv").open) $("json").value = JSON.stringify(currentRule(), null, 2); });
 
+function applyTemplate(t) {
+  $("name").value = t.name; $("symbols").value = t.symbols;
+  groups = [JSON.parse(JSON.stringify(t.conds))]; renderConds(); renderSymChips(); syncJSON();
+}
 TEMPLATES.forEach((t, i) => $("tpl").add(new Option(t.label, String(i))));
-$("tpl").onchange = () => {
-  const t = TEMPLATES[Number($("tpl").value)];
-  if (!t) return;
-  $("name").value = t.name; $("symbols").value = t.symbols; setMatch("all");
-  conds = JSON.parse(JSON.stringify(t.conds)); renderConds(); renderSymChips(); syncJSON();
-};
+$("tpl").onchange = () => { const t = TEMPLATES[Number($("tpl").value)]; if (t) applyTemplate(t); };
+
+// Quick presets keep the symbols already chosen (BTC/USD if none) and fire on the live stream.
+const PRESETS = [
+  { label: "Breakout", what: "price breaks above the upper Bollinger band, 15min",
+    conds: [{ left: { price: {} }, op: "crosses_above", right: ind("bbands", "15min", 20, { output: "upper_band" }) }] },
+  { label: "Oversold", what: "RSI under 30, 5min", conds: [{ left: ind("rsi", "5min", 14), op: "lt", right: { value: 30 } }] },
+  { label: "Trend cross", what: "EMA 9 crosses above EMA 21, 1h",
+    conds: [{ left: ind("ema", "1h", 9), op: "crosses_above", right: ind("ema", "1h", 21) }] },
+  { label: "Daily dip", what: "down more than 3% over 24 hours", conds: [{ left: ind("roc", "1h", 24), op: "lt", right: { value: -3 } }] },
+];
+PRESETS.forEach((p) => {
+  const b = el("button", { type: "button", class: "chip", text: p.label, title: p.what, "aria-label": p.label + ": " + p.what });
+  b.onclick = () => {
+    const syms = $("symbols").value.trim() || "BTC/USD";
+    applyTemplate({ name: p.label + " " + syms, symbols: syms, conds: p.conds });
+    $("tpl").value = "";
+  };
+  $("presets").appendChild(b);
+});
+
+// Alert assistant: plain words in, rule out, through POST /users/{id}/assistant.
+async function ask() {
+  const text = $("ask").value.trim();
+  if (!text) { $("ask").focus(); return; }
+  const btn = $("askBtn"); btn.disabled = true; btn.textContent = "Setting...";
+  const entry = el("li", {}, [el("p", { class: "ask-you", text: text })]);
+  $("askLog").prepend(entry);
+  while ($("askLog").children.length > 3) $("askLog").lastChild.remove();
+  try {
+    const d = await api("POST", u("/assistant"), { text });
+    entry.appendChild(el("p", { class: "ask-ok", text: d.reply }));
+    $("ask").value = "";
+    loadRules();
+  } catch (e) {
+    entry.appendChild(el("p", { class: "ask-err", text: e.message }));
+  } finally { btn.disabled = false; btn.textContent = "Set alert"; }
+}
+$("askBtn").onclick = ask;
+$("ask").addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
 
 function showCreateMsg(kind, text) {
   const host = $("createMsg"); host.innerHTML = "";
@@ -565,11 +647,11 @@ function indicatorIntervals(node, acc = []) {
   return acc;
 }
 function backtestOptions(r) {
-  const daily = { value: "1day", label: "Daily, last 30 days", phrase: "last 30 trading days" };
+  const daily = { value: "1day", label: "Daily, 30 days", phrase: "last 30 trading days" };
   if (r.kind === "daily") return [Object.assign(daily, { preferred: true })];
   const ivs = indicatorIntervals(r.condition).filter((iv) => STREAM_IV.includes(iv));
   const finest = ivs.length ? Math.min(...ivs.map((iv) => STREAM_IV.indexOf(iv))) : STREAM_IV.length - 1;
-  const opts = STREAM_IV.slice(0, finest + 1).map((iv) => ({ value: iv, label: iv + " bars, last 500", phrase: "last 500 bars of " + iv }));
+  const opts = STREAM_IV.slice(0, finest + 1).map((iv) => ({ value: iv, label: iv + ", 500 bars", phrase: "last 500 bars of " + iv }));
   const preferred = ivs.length ? opts[opts.length - 1] : opts.find((o) => o.value === "5min");
   preferred.preferred = true;
   if (!ivs.length) opts.push(daily);
@@ -649,8 +731,8 @@ function showTab(id) {
   tabLabels();
 }
 function tabLabels() {
-  $("tab-alertsPanel").textContent = awayAlerts ? "Alerts (" + awayAlerts + " new)" : "Alerts";
-  $("tab-rulesPanel").textContent = ruleTotal ? "Rules (" + ruleTotal + ")" : "Rules";
+  $("tab-alertsPanel").textContent = awayAlerts ? "Fired (" + awayAlerts + " new)" : "Fired";
+  $("tab-rulesPanel").textContent = ruleTotal ? "Watching (" + ruleTotal + ")" : "Watching";
 }
 document.querySelectorAll('.tabs [role="tab"]').forEach((t) => (t.onclick = () => showTab(t.getAttribute("aria-controls"))));
 // Links to the builder open its tab on phones and move focus to its first control.
@@ -661,7 +743,7 @@ document.addEventListener("click", (e) => {
   $("tpl").focus();
 });
 
-conds = [blankCond()]; renderConds(); renderSymChips(); syncJSON();
+groups = [[blankCond()]]; renderConds(); renderSymChips(); syncJSON();
 health(); loadRules().then(pollAlerts);
 setInterval(pollAlerts, 1500); setInterval(loadRules, 15000); setInterval(health, 10000);
 </script>
