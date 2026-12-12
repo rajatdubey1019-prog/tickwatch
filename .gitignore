@@ -11,3 +11,8 @@ data/
 tickwatch.exe
 web/.vercel/
 .vercel/
+
+# local agent tooling, not part of the project
+CLAUDE.md
+.claude/
+anti-slop/
