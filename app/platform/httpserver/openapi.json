@@ -31,9 +31,11 @@
     },
     "/users/{user_id}/rules/{rule_id}/backtest": {
       "parameters": [{"$ref": "#/components/parameters/user_id"}, {"$ref": "#/components/parameters/rule_id"},
-        {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30}, "description": "Last N trading days (closed daily candles)"}],
+        {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30}, "description": "Daily backtest: last N trading days (closed daily candles)"},
+        {"name": "interval", "in": "query", "schema": {"type": "string", "enum": ["1day", "1min", "5min", "15min", "30min", "1h"], "default": "1day"}, "description": "1day: daily backtest. A stream interval: replay the last `bars` closed bars of that interval through the live engine's candles, indicators and rule checks, one evaluation per bar close. Stream rules only; the interval must be no coarser than the rule's finest indicator interval."},
+        {"name": "bars", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 4000, "default": 500}, "description": "Intraday backtest: how many recent bars to replay"}],
       "get": {
-        "summary": "What the rule would have fired over the last N trading days, on daily candles",
+        "summary": "What the rule would have fired over recent history: daily candles by default, or intraday bars with interval",
         "responses": {
           "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"alerts": {"type": "array", "items": {"type": "object", "properties": {
             "symbol": {"type": "string"}, "triggered_at": {"type": "string", "format": "date", "example": "2026-11-11"}, "values": {"type": "object", "additionalProperties": {"type": "number"}}}}}}}}}},

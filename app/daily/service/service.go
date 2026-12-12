@@ -57,7 +57,7 @@ func (s *Service) Backtest(ctx context.Context, userID, ruleID string, days int)
 	}
 	for _, spec := range rule.Compiled.Indicators {
 		if spec.Interval != condition.DailyInterval {
-			return nil, apierr.BadRequest("backtest runs on daily candles, but this rule uses %s; use interval 1day", spec.Key)
+			return nil, apierr.BadRequest("this rule uses %s, which daily candles cannot compute; backtest it on intraday bars with ?interval=%s&bars=500", spec.Key, spec.Interval)
 		}
 	}
 	results := make([][]Alert, len(rule.Symbols))

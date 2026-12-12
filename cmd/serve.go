@@ -16,7 +16,8 @@ import (
 	alertctl "github.com/rajatdubey1019-prog/tickwatch/app/alerts/controller"
 	alertrepo "github.com/rajatdubey1019-prog/tickwatch/app/alerts/repository"
 	alertsvc "github.com/rajatdubey1019-prog/tickwatch/app/alerts/service"
-	dailyctl "github.com/rajatdubey1019-prog/tickwatch/app/daily/controller"
+	backtestctl "github.com/rajatdubey1019-prog/tickwatch/app/backtest/controller"
+	backtestsvc "github.com/rajatdubey1019-prog/tickwatch/app/backtest/service"
 	dailyrepo "github.com/rajatdubey1019-prog/tickwatch/app/daily/repository"
 	dailysvc "github.com/rajatdubey1019-prog/tickwatch/app/daily/service"
 	dailyworker "github.com/rajatdubey1019-prog/tickwatch/app/daily/worker"
@@ -89,7 +90,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	router := httpserver.New(log,
 		rulectl.New(rules),
 		alertctl.New(alertsvc.New(alerts)),
-		dailyctl.New(daily),
+		backtestctl.New(daily, backtestsvc.NewIntraday(md), rules),
 		streamctl.New(engine),
 	)
 	srv := &http.Server{Addr: cfg.Addr, Handler: router, ReadHeaderTimeout: 10 * time.Second}

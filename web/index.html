@@ -128,7 +128,9 @@
   .kind { font-size: 12px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
   .desc { font-family: var(--num); font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
   .rule .actions { margin-top: 8px; gap: 8px; }
-  .bt { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 13px; }
+  .bt { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 13px; max-height: 280px; overflow-y: auto; }
+  .bt-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: end; margin-top: 8px; }
+  .bt-pick label { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
   .bt table { width: 100%; border-collapse: collapse; font-family: var(--num); }
   .bt td { padding: 3px 4px; vertical-align: top; overflow-wrap: anywhere; }
   .state { color: var(--muted); padding: 18px 4px; }
@@ -246,6 +248,7 @@ const ruleNames = {};
 const seen = new Set();
 let since = dayAgo();
 let alertsShown = 0;
+let renderedRules = "";
 let notifyOn = false;
 let uid = 0;
 
@@ -432,6 +435,10 @@ async function loadRules() {
     const rules = data.rules || [];
     rules.forEach((r) => (ruleNames[r.rule_id] = r.name || r.rule_id));
     $("ruleCount").textContent = rules.length ? String(rules.length) : "";
+    // Rebuild only when the set of rules changed, so an open backtest result survives the refresh.
+    const key = user + "|" + rules.map((r) => r.rule_id).join(",");
+    if (key === renderedRules) return;
+    renderedRules = key;
     const host = $("rules"); host.innerHTML = "";
     if (!rules.length) {
       const go = el("a", { href: "#builder", text: "Set up your first alert" });
@@ -441,6 +448,7 @@ async function loadRules() {
     setState("rulesState", "", "");
     [...rules].reverse().forEach((r) => host.appendChild(ruleItem(r)));
   } catch (e) {
+    renderedRules = "";
     const retry = el("button", { type: "button", text: "Try again" }); retry.onclick = loadRules;
     setState("rulesState", "error", "Could not load rules: " + e.message + ".", retry);
   }
@@ -453,17 +461,25 @@ function ruleItem(r) {
     '<div class="desc">' + esc(describe(r.condition)) + "</div>" +
     '<div class="meta">' + r.symbols.map(esc).join(", ") + "</div>";
   const bt = el("div", { class: "bt", "aria-live": "polite" }); bt.hidden = true;
-  const btBtn = el("button", { type: "button", text: "Backtest 30 days", "aria-label": "Backtest " + label + " over 30 trading days" });
+  const range = el("select");
+  const opts = backtestOptions(r);
+  opts.forEach((o) => range.add(new Option(o.label, o.value)));
+  range.value = opts.find((o) => o.preferred).value;
+  const btBtn = el("button", { type: "button", text: "Run backtest", "aria-label": "Run backtest for " + label });
   btBtn.onclick = async () => {
-    bt.hidden = false; bt.textContent = "Running the backtest on daily candles..."; btBtn.disabled = true;
+    const o = opts.find((x) => x.value === range.value);
+    bt.hidden = false; bt.textContent = "Replaying " + o.label.toLowerCase() + "..."; btBtn.disabled = true;
     try {
-      const d = await api("GET", u("/rules/" + encodeURIComponent(r.rule_id) + "/backtest?days=30"));
-      if (!d.alerts.length) { bt.textContent = "Would not have fired in the last 30 trading days."; return; }
-      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + ":</p><table><tbody>" +
-        d.alerts.map((a) => "<tr><td>" + esc(a.triggered_at) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>";
+      const q = o.value === "1day" ? "?days=30" : "?interval=" + o.value + "&bars=500";
+      const d = await api("GET", u("/rules/" + encodeURIComponent(r.rule_id) + "/backtest" + q));
+      if (!d.alerts.length) { bt.textContent = "Would not have fired in the " + o.label.toLowerCase() + "."; return; }
+      bt.innerHTML = "<p class='meta'>Would have fired " + d.alerts.length + (d.alerts.length === 1 ? " time" : " times") + " in the " + esc(o.label.toLowerCase()) + ":</p><table><tbody>" +
+        d.alerts.map((a) => "<tr><td>" + esc(when(a.triggered_at)) + "</td><td>" + esc(a.symbol) + "</td><td>" + esc(fmtVals(a.values)) + "</td></tr>").join("") + "</tbody></table>";
     } catch (e) { bt.textContent = "Backtest failed: " + e.message; }
     finally { btBtn.disabled = false; }
   };
+  const rangeId = "bt" + (++uid); range.id = rangeId;
+  const pick = el("div", { class: "bt-pick" }, [el("label", { for: rangeId, text: "Backtest over" }), range, btBtn]);
   const del = el("button", { type: "button", class: "quiet", text: "Delete", "aria-label": "Delete " + label });
   del.onclick = async () => {
     if (!confirm("Delete \"" + label + "\"? Its past alerts stay in the feed.")) return;
@@ -471,10 +487,34 @@ function ruleItem(r) {
     try { await api("DELETE", u("/rules/" + encodeURIComponent(r.rule_id))); loadRules(); }
     catch (e) { del.disabled = false; bt.hidden = false; bt.textContent = "Delete failed: " + e.message; }
   };
-  li.appendChild(el("div", { class: "actions" }, [btBtn, del]));
+  li.appendChild(pick);
   li.appendChild(bt);
+  li.appendChild(el("div", { class: "actions" }, [del]));
   return li;
 }
+
+// Backtest ranges a rule supports: daily rules replay daily candles; live
+// rules replay intraday bars no coarser than their finest indicator, and
+// price-only live rules can also use daily candles.
+const STREAM_IV = ["1min", "5min", "15min", "30min", "1h"];
+function indicatorIntervals(node, acc = []) {
+  if (!node || typeof node !== "object") return acc;
+  if (node.indicator && node.indicator.interval) acc.push(node.indicator.interval);
+  Object.values(node).forEach((v) => indicatorIntervals(v, acc));
+  return acc;
+}
+function backtestOptions(r) {
+  const daily = { value: "1day", label: "Last 30 trading days (daily candles)" };
+  if (r.kind === "daily") return [Object.assign(daily, { preferred: true })];
+  const ivs = indicatorIntervals(r.condition).filter((iv) => STREAM_IV.includes(iv));
+  const finest = ivs.length ? Math.min(...ivs.map((iv) => STREAM_IV.indexOf(iv))) : STREAM_IV.length - 1;
+  const opts = STREAM_IV.slice(0, finest + 1).map((iv) => ({ value: iv, label: "Last 500 bars of " + iv }));
+  const preferred = ivs.length ? opts[opts.length - 1] : opts.find((o) => o.value === "5min");
+  preferred.preferred = true;
+  if (!ivs.length) opts.push(daily);
+  return opts;
+}
+function when(t) { return t.length > 10 ? t.slice(0, 10) + " " + t.slice(11, 16) + " UTC" : t; }
 
 // ---------- alerts ----------
 function num(x) { return Math.abs(x) >= 1000 ? x.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(+x.toPrecision(6)); }

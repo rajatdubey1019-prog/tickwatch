@@ -116,6 +116,13 @@ func (s *Series) close() {
 	}
 }
 
+// AddClosed appends a candle that is already closed, such as a historical
+// bar in a backtest, and feeds it to the indicators.
+func (s *Series) AddClosed(c Candle) {
+	s.Current = &c
+	s.close()
+}
+
 // Track starts computing an indicator under key, replaying the history.
 func (s *Series) Track(key, name string, params map[string]string, output string) error {
 	if _, ok := s.inds[key]; ok {
